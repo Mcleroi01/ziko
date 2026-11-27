@@ -9,19 +9,24 @@ const PRODUCTS = [
   { name: 'Café du Kivu 500 g', price: 12000, stock: 2 },
 ];
 
-/** Initialise un catalogue neuf, une seule fois, même si deux démarrages se chevauchent. */
+/** Ajoute les produits de démo manquants une seule fois pour cette base. */
 export async function seedDemoProducts(db: Database): Promise<void> {
   const added = await db.transaction(async (tx) => {
+    const run = await tx.query("INSERT INTO catalogue_seeds (name) VALUES ('demo-v1') ON CONFLICT DO NOTHING");
+    if (!run.rowCount) return 0;
     await tx.query('LOCK TABLE products IN SHARE ROW EXCLUSIVE MODE');
-    const { rows } = await tx.query<{ present: boolean }>('SELECT EXISTS (SELECT 1 FROM products) AS present');
-    if (rows[0]!.present) return 0;
 
+    let count = 0;
     for (const product of PRODUCTS) {
-      await tx.query('INSERT INTO products (name, price, stock) VALUES ($1, $2, $3)', [
-        product.name, product.price, product.stock,
-      ]);
+      const result = await tx.query(
+        `INSERT INTO products (name, price, stock)
+         SELECT $1, $2, $3
+         WHERE NOT EXISTS (SELECT 1 FROM products WHERE lower(trim(name)) = lower($1))`,
+        [product.name, product.price, product.stock],
+      );
+      count += result.rowCount;
     }
-    return PRODUCTS.length;
+    return count;
   });
-  console.log(added ? `${added} produits ajoutés.` : 'Des produits existent déjà, rien à faire.');
+  console.log(added ? `${added} produit(s) de démo ajouté(s).` : 'Catalogue de démo déjà initialisé.');
 }

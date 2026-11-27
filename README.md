@@ -168,7 +168,7 @@ Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la
 
 1. Pousser le dépôt sur GitHub.
 2. Sur https://dashboard.render.com : **New → Blueprint**, choisir le dépôt. `render.yaml` crée la base PostgreSQL et le service web.
-3. Pour charger les produits de démo sur l'offre gratuite, ajoutez `SEED_PRODUCTS=true` dans **Environment**, puis choisissez **Save and deploy**. Pour un service Docker, laissez le champ **Docker Command** vide afin d'utiliser le démarrage défini dans le Dockerfile. Le seed initialise uniquement une base sans produits.
+3. Pour charger les produits de démo sur l'offre gratuite, ajoutez `SEED_PRODUCTS=true` dans **Environment**, puis choisissez **Save and deploy**. Pour un service Docker, laissez le champ **Docker Command** vide afin d'utiliser le démarrage défini dans le Dockerfile. Le seed ajoute les produits de démo manquants lors de sa première exécution et conserve les produits existants.
 4. Vérifier `https://<service>.onrender.com/api/health` pour l'état du serveur et `https://<service>.onrender.com/` pour le catalogue.
 
 > Sur l'offre gratuite, le service s'endort après 15 min d'inactivité : le premier appel peut prendre ~30 s. L'app affiche alors un indicateur de chargement, puis un message clair si le délai de 15 s est dépassé (bouton « Réessayer »).
