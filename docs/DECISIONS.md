@@ -175,9 +175,16 @@ En revanche, un **autre** identifiant sur une commande déjà payée (D) est une
 - **Verrou en mémoire (mutex Node)** : ne marche plus dès qu'il y a deux instances du serveur. La base, elle, est partagée.
 - **Faire générer le `paymentId` par le serveur** : si la réponse se perd, l'app ne connaît pas l'identifiant et ne peut pas réessayer « le même » paiement. Il doit exister côté client **avant** l'envoi.
 
-### Ce que le paiement simule
+### Le parcours Mobile Money simulé
 
-Il n'y a pas de vrai opérateur Mobile Money : enregistrer la ligne dans `payments` représente « le débit ». Avec un vrai opérateur, le même `paymentId` serait transmis comme référence de transaction (l'opérateur déduplique de son côté), et la confirmation arriverait par webhook (§15).
+Le client paie avec **M-Pesa, Orange Money ou Airtel Money** : il choisit l'opérateur et saisit le numéro à débiter. Il n'y a pas de vrai opérateur derrière : le serveur le **simule** (`modules/payments/mobile-money.ts`).
+
+- **Une interface, une simulation.** Le paiement ne connaît que `MobileMoneyGateway.charge()`. Brancher un vrai opérateur revient à écrire une autre implémentation, sans toucher au reste.
+- **Le numéro est vérifié des deux côtés** : 10 chiffres congolais (`081 234 5678`, `+243 81…`), et le préfixe doit correspondre à l'opérateur choisi (81-83 M-Pesa, 80/84/85/89 Orange, 97-99 Airtel). L'app présélectionne l'opérateur d'après le numéro. Le serveur ne renvoie jamais le numéro complet (`+243 81 •••• 678`).
+- **Un délai réaliste** (`PAYMENT_PROCESSING_DELAY_MS`, 6 s sur Render, 0 dans les tests) représente le temps où le client confirme sur son téléphone. C'est ce délai qui rend **une vraie coupure d'internet** utile pour la démonstration : si le client passe en mode avion pendant l'attente, le serveur, qui a déjà reçu la demande, **termine quand même le paiement**. C'est exactement le cas « payé, mais la réponse n'est jamais arrivée ».
+- **Le débit a lieu pendant que la commande est verrouillée**, dans la transaction. Un nouvel essai qui arrive pendant le traitement attend la fin du premier, puis reçoit `ALREADY_PROCESSED`. Contrepartie assumée : une connexion PostgreSQL reste occupée pendant ces secondes. Avec un vrai opérateur, je sortirais l'appel de la transaction (statut `PAYMENT_PENDING` + webhook, §15), car on ne garde pas un verrou pendant un appel réseau externe.
+- **Refus de l'opérateur** : un numéro terminé par `0000` simule un solde insuffisant, comme les cartes de test des prestataires de paiement. Le serveur répond `402 PAYMENT_DECLINED`. L'exception annule la transaction : le stock déjà décompté est rendu et rien n'est enregistré.
+- **Compatibilité** : `operator` et `phone` sont facultatifs dans l'API, pour que les versions de l'app déjà distribuées (qui n'envoient que `paymentId`) continuent de fonctionner.
 
 ---
 
@@ -208,6 +215,7 @@ Elle sert aussi à l'app pour **reprendre un paiement interrompu** (§11) : si l
 | `INSUFFICIENT_STOCK` | 409 | Stock insuffisant (commande ou paiement) |
 | `ORDER_ALREADY_PAID` | 409 | Second paiement sur une commande payée |
 | `PAYMENT_ID_ALREADY_USED` | 409 | Identifiant de paiement réutilisé ailleurs |
+| `PAYMENT_DECLINED` | 402 | Refus de l'opérateur (solde insuffisant) : rien n'est débité |
 | `INTERNAL_ERROR` | 500 | Imprévu : journalisé côté serveur, message générique côté client (on ne divulgue pas de détails internes) |
 
 Une classe `AppError(status, code, message, details)` est levée depuis les services ; **un seul middleware** la transforme en réponse HTTP. Les services n'écrivent jamais dans `res`.
@@ -227,9 +235,11 @@ mobile/src/
 ├── lib/
 │   ├── useCheckout.ts          machine à états du paiement
 │   ├── payment-attempts.ts     tentative en cours sauvegardée sur le téléphone
+│   ├── connectivity.ts         état de la connexion (NetInfo)
+│   ├── mobile-money.ts         opérateurs, vérification du numéro
 │   ├── useAsync.ts             chargement / succès / erreur
 │   └── format.ts               « 35 000 FC »
-└── components/                 boutons, bandeaux, sélecteur de quantité
+└── components/                 boutons, bandeaux, quantité, formulaire Mobile Money, écran d'attente
 ```
 
 - **Les écrans affichent, les hooks décident.** Toute la logique du paiement est dans `useCheckout`, isolée de l'interface : plus facile à relire, et à tester plus tard.
@@ -268,30 +278,37 @@ editing ──Payer──▶ creating-order ──▶ paying ──200───�
 
 - **L'identifiant est sauvegardé sur le téléphone (AsyncStorage) _avant_ l'envoi.** Si l'app est fermée ou plante pendant le paiement, en revenant sur le produit elle retrouve la tentative, interroge le serveur (`GET /orders/:id`), et affiche « payée » ou propose de réessayer avec le même identifiant. Sans cette sauvegarde, le client relancerait un paiement neuf.
 - **Verrou contre le double appui** (`useRef`) : un second appui pendant l'envoi est ignoré, même avant que le bouton soit visuellement désactivé.
-- **Délai de 15 s** (`AbortController`) : sans limite, une connexion bloquée laisserait le client devant un indicateur infini.
+- **Détection de la coupure (NetInfo).** L'app écoute l'état de la connexion du téléphone (`lib/connectivity.ts`) :
+  - **avant l'envoi**, sans connexion, « Payer » est refusé tout de suite. On **sait** que rien n'est parti, donc on le dit clairement : « Aucune commande ni aucun paiement n'a été envoyé » ;
+  - **pendant l'attente de l'opérateur**, dès que la connexion tombe, l'app **abandonne l'attente** (`AbortController`) au lieu de laisser le client devant un sablier pendant 45 s. Elle affiche « Connexion perdue pendant le paiement : nous ne savons pas encore si l'opérateur a validé votre paiement » ;
+  - **tant qu'il n'y a pas de réseau**, le bouton devient « En attente du réseau… » et ne renvoie rien. Dès que la connexion revient, « Réessayer le paiement » renvoie **le même identifiant, le même opérateur et le même numéro** ;
+  - on ne bloque le client que sur un « hors ligne » **certain**, jamais sur un doute (NetInfo peut répondre « inconnu » au démarrage).
+- **Délais** (`AbortController`) : 15 s pour les lectures, 45 s pour le paiement (le temps de l'opérateur plus le réveil éventuel de Render). Sans limite, une connexion bloquée laisserait le client devant un indicateur infini.
+- **Refus de l'opérateur** (`PAYMENT_DECLINED`) : état `rejected` avec « Paiement refusé par l'opérateur ». La tentative est effacée : un nouvel essai crée un nouvel identifiant, puisque l'ancien a été définitivement refusé.
 - **Une erreur 5xx est traitée comme « incertaine »**, pas comme un refus : le serveur a pu planter après avoir enregistré le paiement.
-- **Mode démo** : un interrupteur sur l'écran Commande demande au serveur d'enregistrer le paiement **puis de couper la connexion sans répondre** (en-tête `X-Simulate-Network-Failure`, accepté seulement si le serveur a `ENABLE_FAILURE_SIMULATION=true`). C'est le pire cas, difficile à provoquer à la main avec le mode avion, et il permet de le montrer en vidéo de façon fiable. Sur une vraie boutique, on désactiverait les deux options.
+- **Mode démo** (en complément de la vraie coupure) : un interrupteur sur l'écran Commande demande au serveur d'enregistrer le paiement **puis de couper la connexion sans répondre** (en-tête `X-Simulate-Network-Failure`, accepté seulement si le serveur a `ENABLE_FAILURE_SIMULATION=true`). C'est le pire cas, difficile à provoquer à la main avec le mode avion, et il permet de le montrer en vidéo de façon fiable. Sur une vraie boutique, on désactiverait les deux options.
 
 ## 12. Contraintes : format FC, petits écrans, iPhone et Android
 
 - **« 35 000 FC »** : `formatFC` est écrit à la main plutôt qu'avec `Intl.NumberFormat`, dont le séparateur varie selon le moteur JavaScript et l'appareil (espace fine, espace normale, ou rien sur certains Android). J'utilise des **espaces insécables** : « 35 000 FC » ne se coupe jamais en fin de ligne sur un petit écran.
 - **Petits écrans** : mises en page en `flex` (pas de largeurs fixes), contenu dans des `ScrollView`/`FlatList`, noms longs sur 2 lignes max, boutons d'au moins 48 px de haut (taille recommandée pour le doigt).
-- **iPhone et Android** : uniquement des composants React Native de base et des modules Expo inclus dans Expo Go (`expo-crypto`, AsyncStorage, Expo Router). Pas de code natif : l'app s'ouvre dans Expo Go via EAS Update, sans compilation. Bundles iOS et Android vérifiés avec `expo export`, `expo-doctor` : 20/20.
+- **iPhone et Android** : uniquement des composants React Native de base et des modules inclus dans Expo Go (`expo-crypto`, AsyncStorage, NetInfo, Expo Router). Pas de code natif : l'app s'ouvre dans Expo Go via EAS Update, sans compilation. Bundles iOS et Android vérifiés avec `expo export`, `expo-doctor` : 20/20.
 - **Accessibilité** : rôles et libellés sur les boutons (`accessibilityRole`, `accessibilityLabel`), bandeaux d'état annoncés (`alert`).
 
 ---
 
 ## 13. Tests
 
-`server/test/api.test.ts` : **17 tests d'intégration** qui passent par HTTP (supertest) jusqu'à un **vrai PostgreSQL** en mémoire (PGlite, PostgreSQL compilé en WebAssembly). Aucun mock de la base : le SQL testé est celui de la production, contraintes et verrous compris. `npm test` tourne en ~8 s, sans rien installer.
+`server/test/api.test.ts` : **27 tests d'intégration** qui passent par HTTP (supertest) jusqu'à un **vrai PostgreSQL** en mémoire (PGlite, PostgreSQL compilé en WebAssembly). Aucun mock de la base : le SQL testé est celui de la production, contraintes et verrous compris. `npm test` tourne en ~8 s, sans rien installer.
 
 Ce qui est couvert :
 
 - produits : création, validation (prix décimal, stock négatif, nom vide), recherche, 404 ;
 - commandes : statut `PENDING`, total figé, stock non décompté, stock insuffisant, 404 ;
-- **paiement** : paiement simple ; **même paiement renvoyé** (stock et nombre de paiements inchangés) ; **10 envois simultanés** du même paiement (1 `PAID`, 9 `ALREADY_PROCESSED`, stock décompté une fois) ; second paiement refusé ; identifiant réutilisé sur une autre commande ; stock vendu entre-temps ; **réponse perdue puis nouvel essai** (simulation de coupure).
+- **paiement** : paiement simple ; **même paiement renvoyé** (stock et nombre de paiements inchangés) ; **10 envois simultanés** du même paiement (1 `PAID`, 9 `ALREADY_PROCESSED`, stock décompté une fois) ; second paiement refusé ; identifiant réutilisé sur une autre commande ; stock vendu entre-temps ; **réponse perdue puis nouvel essai** (simulation de coupure) ;
+- **Mobile Money** : paiement M-Pesa avec référence opérateur et numéro masqué ; numéro invalide ou d'un autre opérateur ; solde insuffisant (402, stock intact) ; **client qui abandonne pendant la confirmation** (le serveur termine, le nouvel essai ne redébite pas) ; nouvel essai envoyé pendant que le premier est encore en traitement.
 
-Vérifié à la main dans l'app (version web, taille mobile) : liste, fiche, total, paiement avec coupure simulée, « Réessayer », reprise après rechargement de l'app, stock mis à jour, serveur arrêté.
+Vérifié à la main dans l'app (version web, taille mobile) : liste, fiche, total, paiement avec coupure simulée, « Réessayer », reprise après rechargement de l'app, stock mis à jour, serveur arrêté. Puis pour le parcours Mobile Money : opérateur détecté d'après le numéro, écran d'attente, **perte de connexion pendant la confirmation** (bandeau immédiat, bouton « En attente du réseau… », puis « déjà enregistré, aucun nouveau débit » au nouvel essai, stock décompté une seule fois), et refus pour solde insuffisant. Reste à confirmer sur un vrai téléphone en mode avion.
 
 Limite : PGlite n'a qu'une connexion, donc les envois « simultanés » y sont sérialisés par la file de PGlite plutôt que par `FOR UPDATE`. Le test valide la logique d'idempotence ; la concurrence réelle repose sur le verrou PostgreSQL (comportement standard et documenté). Un test contre un PostgreSQL en Docker, en CI, le confirmerait.
 
@@ -317,7 +334,7 @@ Ce que je ferais ensuite, par ordre de priorité :
 Durée cible : 3 min 30.
 
 1. **(0:00) Parcours normal** : liste (montrer « 35 000 FC », la recherche), fiche, Commander, quantité 2 (le total change), Payer : « Commande payée ». Retour : le stock a baissé de 2.
-2. **(1:00) Mode avion** : Commander, activer le mode avion, Payer : « Paiement non confirmé ». Désactiver le mode avion, Réessayer : « Commande payée ».
-3. **(1:45) Le pire cas** : activer « Mode démo », Payer. Le serveur a enregistré le paiement mais la réponse est perdue : « Paiement non confirmé ». Réessayer : « Votre paiement avait déjà été reçu. Aucun nouveau débit n'a été effectué. » Montrer que le stock n'a baissé **qu'une fois**.
+2. **(1:00) Coupure pendant le paiement** : noter le stock, Commander, choisir M-Pesa et un numéro, Payer. Pendant « En attente de l'opérateur… », **passer en mode avion** : « Connexion perdue pendant le paiement », bouton « En attente du réseau… ». Attendre quelques secondes, remettre le réseau, « Réessayer le paiement » : « Votre paiement était déjà enregistré. Aucun nouveau débit. » Montrer que le stock n'a baissé **qu'une fois**.
+3. **(2:00) Les autres cas** : mode avion avant de payer (« aucun paiement n'a été envoyé ») ; numéro finissant par 0000 (« Paiement refusé par l'opérateur », stock intact). Si la vraie coupure n'a pas marché, montrer le « Mode démo » à la place.
 4. **(2:30) L'explication**, en quelques phrases :
    > « L'app crée un identifiant de paiement une seule fois, le sauvegarde sur le téléphone avant de l'envoyer, et renvoie toujours le même quand elle réessaie. Côté serveur, le paiement se fait dans une transaction qui verrouille la commande : deux requêtes ne peuvent pas la traiter en même temps. Si l'identifiant est déjà connu, le serveur renvoie le résultat existant sans rien redébiter. Et en dernier rempart, la base de données refuse physiquement un deuxième paiement pour la même commande, ou le même identifiant deux fois. »

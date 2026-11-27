@@ -112,7 +112,7 @@ Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "detail
 | `DELETE` | `/api/products/:id` | Retirer du catalogue |
 | `POST` | `/api/orders` | Passer commande `{ productId, quantity }` : statut `PENDING` |
 | `GET` | `/api/orders/:id` | Consulter une commande et son statut |
-| `POST` | `/api/orders/:id/pay` | Payer `{ paymentId }` : statut `PAID`, stock décompté |
+| `POST` | `/api/orders/:id/pay` | Payer `{ paymentId, operator, phone }` via Mobile Money (simulé) : statut `PAID`, stock décompté |
 | `GET` | `/api/health` | Santé du serveur et de PostgreSQL |
 
 Les anciens chemins restent disponibles pour les versions mobiles déjà distribuées et le contrôle Render sur `/health`.
@@ -127,6 +127,7 @@ Réponses de `POST /api/orders/:id/pay` :
 | Commande déjà payée, autre `paymentId` | `409` | `ORDER_ALREADY_PAID` + la commande |
 | `paymentId` déjà utilisé sur une autre commande | `409` | `PAYMENT_ID_ALREADY_USED` |
 | Stock épuisé entre la commande et le paiement | `409` | `INSUFFICIENT_STOCK` : rien n'est débité |
+| Refus de l'opérateur (solde insuffisant) | `402` | `PAYMENT_DECLINED` : rien n'est débité |
 | Commande inconnue / données invalides | `404` / `400` | `ORDER_NOT_FOUND` / `VALIDATION_ERROR` |
 
 Exemple :
@@ -137,7 +138,7 @@ curl -X POST localhost:3000/api/products -H 'content-type: application/json' \
 curl -X POST localhost:3000/api/orders -H 'content-type: application/json' \
   -d '{"productId":"<id>","quantity":2}'
 curl -X POST localhost:3000/api/orders/<orderId>/pay -H 'content-type: application/json' \
-  -d '{"paymentId":"pay-0001-abcd"}'
+  -d '{"paymentId":"pay-0001-abcd","operator":"MPESA","phone":"081 234 5678"}'
 # Relancer la même commande : outcome = ALREADY_PROCESSED, le stock ne bouge pas.
 ```
 
@@ -151,12 +152,19 @@ curl -X POST localhost:3000/api/orders/<orderId>/pay -H 'content-type: applicati
 
 Le détail, les alternatives écartées et les cas limites sont dans [docs/DECISIONS.md](docs/DECISIONS.md).
 
+### Le parcours de paiement Mobile Money (simulé)
+
+Sur l'écran Commande, le client choisit **M-Pesa, Orange Money ou Airtel Money** et saisit son numéro. L'opérateur est présélectionné d'après le numéro (081… : M-Pesa, 085… : Orange, 097… : Airtel), et un numéro qui ne correspond pas est refusé.
+
+Après « Payer », un écran d'attente montre les étapes : commande créée, demande envoyée à l'opérateur, confirmation sur le téléphone. L'opérateur est **simulé par le serveur** : il prend `PAYMENT_PROCESSING_DELAY_MS` (6 s sur Render) avant de valider. Aucun argent réel ne circule.
+
+- Un numéro qui se termine par **0000** simule un **solde insuffisant** : « Paiement refusé par l'opérateur », rien n'est débité, le stock ne bouge pas.
+
 ### Démontrer une coupure réseau
 
-Deux façons :
-
-- **Vraie coupure** : sur l'écran Commande, passer le téléphone en mode avion, appuyer sur « Payer » : « Paiement non confirmé ». Réactiver le réseau, puis « Réessayer le paiement » : « Commande payée ».
-- **Coupure au pire moment** (interrupteur « Mode démo » sur l'écran Commande) : le serveur **enregistre** le paiement puis coupe la connexion sans répondre. L'app ne sait pas si c'est passé. « Réessayer » renvoie le même identifiant : le serveur répond « déjà traité », le stock n'a baissé qu'une fois. Ce mode n'existe que si `ENABLE_FAILURE_SIMULATION=true` côté serveur (et `EXPO_PUBLIC_DEMO_TOOLS` côté app).
+- **Vraie coupure pendant le paiement (le cas dangereux)** : appuyer sur « Payer », puis **passer en mode avion pendant les 6 secondes d'attente**. L'app détecte tout de suite la perte de connexion : « Connexion perdue pendant le paiement », avec le bouton « En attente du réseau… ». Pendant ce temps, le serveur, qui a déjà reçu la demande, **termine le paiement**. Réactiver le réseau, puis « Réessayer le paiement » : « Votre paiement était déjà enregistré. Aucun nouveau débit. » Le stock n'a baissé qu'une fois.
+- **Coupure avant l'envoi** : en mode avion, « Payer » est refusé tout de suite : « Pas de connexion internet. Aucune commande ni aucun paiement n'a été envoyé. »
+- **Réponse perdue, sans toucher au réseau** (interrupteur « Mode démo » sur l'écran Commande) : le serveur **enregistre** le paiement puis coupe la connexion sans répondre. L'app ne sait pas si c'est passé. « Réessayer » renvoie le même identifiant : le serveur répond « déjà traité », le stock n'a baissé qu'une fois. Ce mode n'existe que si `ENABLE_FAILURE_SIMULATION=true` côté serveur (et `EXPO_PUBLIC_DEMO_TOOLS` côté app).
 
 Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la simulation](http://localhost:3000/simulation) pendant la démonstration. Le tableau se rafraîchit automatiquement et affiche le paiement enregistré avec la réponse coupée, puis le réessai avec le même identifiant et un décompte de zéro. Le journal couvre les événements enregistrés depuis l'ajout du suivi en mode démo.
 
