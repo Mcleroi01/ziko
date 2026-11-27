@@ -34,14 +34,19 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
 
   // Page de connexion séparée : avec ADMIN_TOKEN, la gestion n'est visible qu'après connexion.
   app.get('/connexion', (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' });
     if (!admin.requiresToken || admin.status(req).canManage) {
       res.redirect(303, '/');
       return;
     }
-    res.set('Cache-Control', 'no-store');
     res.sendFile('login.html', { root: publicFiles });
   });
   app.post('/connexion', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!admin.sameOrigin(req)) {
+      res.sendStatus(403);
+      return;
+    }
     if (!admin.requiresToken) {
       res.redirect(303, '/');
       return;
@@ -57,17 +62,22 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
     admin.startSession(req, res);
     res.redirect(303, '/');
   });
-  app.post('/deconnexion', (_req, res) => {
-    admin.endSession(res);
+  app.post('/deconnexion', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    if (!admin.sameOrigin(req)) {
+      res.sendStatus(403);
+      return;
+    }
+    admin.endSession(req, res);
     res.redirect(303, '/connexion');
   });
 
   app.get('/', (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' });
     if (admin.requiresToken && !admin.status(req).canManage) {
       res.redirect(303, '/connexion');
       return;
     }
-    res.set('Cache-Control', 'no-store');
     res.sendFile('index.html', { root: publicFiles });
   });
   app.get('/server.css', (_req, res) => res.sendFile('server.css', { root: publicFiles }));

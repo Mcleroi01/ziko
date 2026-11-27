@@ -79,8 +79,9 @@ describe('Connexion à la gestion du catalogue', () => {
 
   it('redirige vers la page de connexion tant qu’on n’est pas connecté', async () => {
     const protectedApp = createApp(db, { adminToken: code });
-    await request(protectedApp).get('/').expect(303).expect('Location', '/connexion');
-    await request(protectedApp).get('/connexion').expect('Content-Type', /html/).expect(200, /Connecte-toi pour gérer le catalogue/);
+    await request(protectedApp).get('/').expect('Cache-Control', 'no-store').expect(303).expect('Location', '/connexion');
+    await request(protectedApp).get('/connexion').expect('Content-Type', /html/).expect('Referrer-Policy', 'same-origin')
+      .expect(200, /Connecte-toi pour gérer le catalogue/);
   });
 
   it('refuse un code incorrect sans ouvrir de session', async () => {
@@ -95,7 +96,7 @@ describe('Connexion à la gestion du catalogue', () => {
     const login = await request(protectedApp).post('/connexion').type('form').send({ code })
       .expect(303).expect('Location', '/');
     const cookie = login.headers['set-cookie'] as unknown as string[];
-    expect(cookie[0]).toMatch(/^boutique_admin=.+HttpOnly.+SameSite=Strict/);
+    expect(cookie[0]).toMatch(/^boutique_admin=.+HttpOnly; Secure; SameSite=Strict/);
 
     await request(protectedApp).get('/').set('Cookie', cookie).expect(200, /Gestion des produits/);
     await request(protectedApp).get('/connexion').set('Cookie', cookie).expect(303).expect('Location', '/');
@@ -115,6 +116,26 @@ describe('Connexion à la gestion du catalogue', () => {
     const protectedApp = createApp(db, { adminToken: code });
     const forged = `boutique_admin=${Date.now() + 60_000}.signature-inventee`;
     await request(protectedApp).get('/').set('Cookie', forged).expect(303).expect('Location', '/connexion');
+    await request(protectedApp).get('/').set('Cookie', 'boutique_admin=%E0%A4%A')
+      .expect(303).expect('Location', '/connexion');
+  });
+
+  it('accepte la session sur Render derrière le proxy HTTPS et bloque la connexion intersite', async () => {
+    const hosted = createApp(db, { adminToken: code });
+    const origin = 'https://boutique.example';
+    const proxy = { Host: 'boutique.example', 'X-Forwarded-Proto': 'https', Origin: origin };
+    await request(hosted).post('/connexion').set({ ...proxy, Origin: 'https://autre-site.example' })
+      .type('form').send({ code }).expect(403);
+    const login = await request(hosted).post('/connexion').set(proxy).type('form').send({ code }).expect(303);
+    const session = (login.headers['set-cookie'] as unknown as string[])[0]!;
+    expect(session).toMatch(/HttpOnly; Secure; SameSite=Strict/);
+    const cookie = session.split(';')[0]!;
+    await request(hosted).post('/api/products').set(proxy).set('Cookie', cookie)
+      .send({ name: 'Riz de démo', price: 35000, stock: 4 }).expect(201);
+    await request(hosted).post('/deconnexion').set({ ...proxy, Origin: 'https://autre-site.example' })
+      .set('Cookie', cookie).expect(403);
+    const logout = await request(hosted).post('/deconnexion').set(proxy).set('Cookie', cookie).expect(303);
+    expect((logout.headers['set-cookie'] as unknown as string[])[0]).toMatch(/boutique_admin=;.*HttpOnly; Secure; SameSite=Strict/);
   });
 });
 

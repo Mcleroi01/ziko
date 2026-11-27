@@ -12,15 +12,10 @@ export function isLoopbackRequest(req: Request): boolean {
   return LOOPBACK_HOSTS.has(req.hostname) && LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '');
 }
 
-function sameOrigin(req: Request): boolean {
-  const origin = req.get('Origin');
-  return !origin || origin === `${req.protocol}://${req.get('Host')}`;
-}
-
 function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.get('Cookie') ?? '').split(';')) {
-    const [key, ...value] = part.trim().split('=');
-    if (key === name) return decodeURIComponent(value.join('='));
+    const entry = part.trim();
+    if (entry.startsWith(`${name}=`)) return entry.slice(name.length + 1);
   }
   return undefined;
 }
@@ -42,14 +37,29 @@ function safeEqual(a: string, b: string): boolean {
 export function productAdminAccess(token: string | undefined, allowLocalAdmin: boolean) {
   const requiresToken = Boolean(token);
 
+  // Le service hébergé reste en HTTPS côté navigateur, même si le proxy parle HTTP à l'API.
+  const secureCookie = (req: Request) => req.secure || req.get('X-Forwarded-Proto') === 'https'
+    || !allowLocalAdmin || !isLoopbackRequest(req);
+
+  function sameOrigin(req: Request): boolean {
+    const site = req.get('Sec-Fetch-Site');
+    if (site === 'cross-site' || site === 'same-site') return false;
+    const origin = req.get('Origin');
+    if (!origin) return true;
+    const protocol = secureCookie(req) ? 'https' : 'http';
+    return origin === `${protocol}://${req.get('Host')}`;
+  }
+
   const sign = (expiresAt: number) =>
     createHmac('sha256', token ?? '').update(`admin:${expiresAt}`).digest('base64url');
 
   function hasValidSession(req: Request): boolean {
     if (!token) return false;
-    const [expiry, signature] = (readCookie(req, SESSION_COOKIE) ?? '').split('.');
+    const session = /^(\d+)\.([A-Za-z0-9_-]{43})$/.exec(readCookie(req, SESSION_COOKIE) ?? '');
+    if (!session) return false;
+    const [, expiry, signature] = session;
     const expiresAt = Number(expiry);
-    if (!signature || !Number.isFinite(expiresAt) || expiresAt < Date.now()) return false;
+    if (!signature || !Number.isSafeInteger(expiresAt) || expiresAt <= Date.now()) return false;
     return safeEqual(signature, sign(expiresAt));
   }
 
@@ -69,20 +79,20 @@ export function productAdminAccess(token: string | undefined, allowLocalAdmin: b
     return Boolean(token && candidate && safeEqual(candidate, token));
   }
 
+  const cookieOptions = (req: Request) => ({
+    httpOnly: true,
+    sameSite: 'strict' as const,
+    secure: secureCookie(req),
+    path: '/',
+  });
+
   function startSession(req: Request, res: Response): void {
     const expiresAt = Date.now() + SESSION_DURATION_MS;
-    res.cookie(SESSION_COOKIE, `${expiresAt}.${sign(expiresAt)}`, {
-      httpOnly: true,
-      sameSite: 'strict',
-      // Derrière le proxy HTTPS de Render, la connexion arrive en HTTP : on lit l'en-tête du proxy.
-      secure: req.secure || req.get('X-Forwarded-Proto') === 'https',
-      maxAge: SESSION_DURATION_MS,
-      path: '/',
-    });
+    res.cookie(SESSION_COOKIE, `${expiresAt}.${sign(expiresAt)}`, { ...cookieOptions(req), maxAge: SESSION_DURATION_MS });
   }
 
-  function endSession(res: Response): void {
-    res.clearCookie(SESSION_COOKIE, { path: '/' });
+  function endSession(req: Request, res: Response): void {
+    res.clearCookie(SESSION_COOKIE, cookieOptions(req));
   }
 
   const requireWrite: RequestHandler = (req, _res, next) => {
@@ -97,5 +107,5 @@ export function productAdminAccess(token: string | undefined, allowLocalAdmin: b
     }
   };
 
-  return { status, requiresToken, checkCode, startSession, endSession, requireWrite };
+  return { status, requiresToken, checkCode, sameOrigin, startSession, endSession, requireWrite };
 }
