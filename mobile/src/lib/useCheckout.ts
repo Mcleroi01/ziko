@@ -1,0 +1,162 @@
+import * as Crypto from 'expo-crypto';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, NetworkError, errorMessage } from '@/api/client';
+import { shopApi } from '@/api/shop';
+import type { Order } from '@/api/types';
+import { clearAttempt, loadAttempt, saveAttempt, type PaymentAttempt } from './payment-attempts';
+
+/**
+ * Les états possibles de l'écran de paiement. Chaque état correspond à ce que l'app
+ * SAIT réellement, et l'écran affiche un message différent pour chacun.
+ */
+export type CheckoutState =
+  /** Le client choisit la quantité. `error` : la commande n'a pas pu être créée. */
+  | { phase: 'editing'; error?: string }
+  | { phase: 'restoring' }
+  | { phase: 'creating-order' }
+  | { phase: 'paying'; attempt: PaymentAttempt }
+  /**
+   * Pas de réponse du serveur : le paiement est peut-être passé, peut-être pas.
+   * Seule action proposée : réessayer avec le MÊME identifiant de paiement.
+   */
+  | { phase: 'uncertain'; attempt: PaymentAttempt; message: string }
+  /**
+   * La commande est payée. `confirmation` dit comment on le sait :
+   * - 'now' : payé à l'instant ;
+   * - 'replayed' : le paiement avait déjà été reçu lors d'un envoi précédent (aucun nouveau débit) ;
+   * - 'already-paid' : la commande était déjà payée (aucun nouveau débit).
+   */
+  | { phase: 'paid'; order: Order; confirmation: 'now' | 'replayed' | 'already-paid' }
+  /** Refus définitif du serveur (ex. stock épuisé entre-temps). Rien n'a été débité. */
+  | { phase: 'rejected'; message: string };
+
+export function useCheckout(productId: string) {
+  const [state, setState] = useState<CheckoutState>({ phase: 'restoring' });
+  // Verrou contre le double appui : un seul envoi à la fois, même si l'écran n'a pas encore été redessiné.
+  const inFlight = useRef(false);
+
+  const sendPayment = useCallback(
+    async (attempt: PaymentAttempt, simulateLostResponse: boolean) => {
+      setState({ phase: 'paying', attempt });
+      try {
+        const result = await shopApi.payOrder(attempt.orderId, attempt.paymentId, simulateLostResponse);
+        await clearAttempt(productId);
+        setState({
+          phase: 'paid',
+          order: result.order,
+          confirmation: result.outcome === 'PAID' ? 'now' : 'replayed',
+        });
+      } catch (error) {
+        if (error instanceof NetworkError) {
+          // On garde la tentative (et son identifiant) pour le prochain essai.
+          setState({ phase: 'uncertain', attempt, message: error.message });
+          return;
+        }
+        if (error instanceof ApiError && error.code === 'ORDER_ALREADY_PAID') {
+          await clearAttempt(productId);
+          const order = extractOrder(error.details) ?? (await shopApi.getOrder(attempt.orderId).catch(() => null));
+          if (order) {
+            setState({ phase: 'paid', order, confirmation: 'already-paid' });
+            return;
+          }
+        }
+        await clearAttempt(productId);
+        setState({ phase: 'rejected', message: errorMessage(error) });
+      }
+    },
+    [productId],
+  );
+
+  /** Au retour sur l'écran : reprend un paiement resté sans réponse (app fermée, réseau coupé...). */
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const attempt = await loadAttempt(productId);
+      if (cancelled) return;
+      if (!attempt) {
+        setState({ phase: 'editing' });
+        return;
+      }
+      try {
+        const order = await shopApi.getOrder(attempt.orderId);
+        if (cancelled) return;
+        if (order.status === 'PAID') {
+          await clearAttempt(productId);
+          setState({ phase: 'paid', order, confirmation: 'replayed' });
+        } else {
+          setState({
+            phase: 'uncertain',
+            attempt,
+            message: "Votre dernier paiement n'a pas été confirmé. Vous pouvez réessayer sans risque.",
+          });
+        }
+      } catch (error) {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.code === 'ORDER_NOT_FOUND') {
+          await clearAttempt(productId);
+          setState({ phase: 'editing' });
+        } else {
+          setState({ phase: 'uncertain', attempt, message: errorMessage(error) });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [productId]);
+
+  /** Premier appui sur « Payer » : crée la commande, génère l'identifiant de paiement, l'envoie. */
+  const pay = useCallback(
+    async (quantity: number, simulateLostResponse: boolean) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      try {
+        setState({ phase: 'creating-order' });
+        let order: Order;
+        try {
+          order = await shopApi.createOrder(productId, quantity);
+        } catch (error) {
+          setState({ phase: 'editing', error: errorMessage(error) });
+          return;
+        }
+        const attempt: PaymentAttempt = {
+          productId,
+          orderId: order.id,
+          // Généré UNE fois, sauvegardé AVANT l'envoi, réutilisé à chaque nouvel essai.
+          paymentId: Crypto.randomUUID(),
+          quantity,
+        };
+        await saveAttempt(attempt);
+        await sendPayment(attempt, simulateLostResponse);
+      } finally {
+        inFlight.current = false;
+      }
+    },
+    [productId, sendPayment],
+  );
+
+  /** « Réessayer » : renvoie exactement le même paiement (même commande, même identifiant). */
+  const retry = useCallback(
+    async (simulateLostResponse: boolean) => {
+      if (inFlight.current || state.phase !== 'uncertain') return;
+      inFlight.current = true;
+      try {
+        await sendPayment(state.attempt, simulateLostResponse);
+      } finally {
+        inFlight.current = false;
+      }
+    },
+    [sendPayment, state],
+  );
+
+  const startOver = useCallback(() => setState({ phase: 'editing' }), []);
+
+  return { state, pay, retry, startOver };
+}
+
+function extractOrder(details: unknown): Order | null {
+  if (typeof details === 'object' && details !== null && 'order' in details) {
+    return (details as { order: Order }).order;
+  }
+  return null;
+}

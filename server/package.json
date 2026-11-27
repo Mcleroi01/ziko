@@ -14,7 +14,8 @@
     "seed": "tsx src/db/seed.ts",
     "seed:prod": "node dist/db/seed.js",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:memory": "tsx scripts/dev-memory.ts"
   },
   "dependencies": {
     "cors": "^2.8.6",
