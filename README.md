@@ -68,6 +68,8 @@ npm run dev
 
 Créez la base `ziko` dans PostgreSQL, puis renseignez les identifiants dans `server/.env` avec `DATABASE_URL` ou les champs `DB_*` indiqués dans l'exemple. Avec Node.js 20.12 ou plus récent, `npm run dev` et `npm run seed` utilisent ce fichier en priorité lorsqu'il existe. Les tables sont créées automatiquement au démarrage.
 
+Si le port 3000 est déjà utilisé, ouvrez [l'état de l'API](http://localhost:3000/health). Quand il affiche `{"status":"ok"}`, continuez avec le serveur déjà démarré.
+
 **Tests** (aucune base à installer) :
 
 ```bash
