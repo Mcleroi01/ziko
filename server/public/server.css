@@ -72,3 +72,14 @@ dialog::backdrop { background: #182c25a0; }
   td:nth-child(2)::before, td:nth-child(3)::before { content: attr(data-label) " "; color: var(--muted); }
   .row-actions button { width: auto; }
 }
+
+/* Page de connexion */
+.topbar-links { display: flex; align-items: center; gap: 1rem; }
+.topbar .logout { min-height: 2.2rem; padding: 0.3rem 0.75rem; background: transparent; border-color: #5f8a76; color: #fff; }
+.topbar .logout:hover { background: #24584a; }
+.login-shell { display: grid; place-items: center; min-height: calc(100vh - 3.75rem); padding: 1.5rem 1rem; }
+.login-card { display: grid; gap: 1rem; width: min(24rem, 100%); padding: clamp(1.25rem, 5vw, 2rem); background: #fff; border: 1px solid var(--line); border-radius: 0.9rem; box-shadow: 0 10px 30px rgb(23 70 56 / 0.08); }
+.login-card h1 { font-size: 1.75rem; }
+.login-card > p { color: var(--muted); }
+.login-card .login-error { color: #9d291f; background: #fbe9e6; padding: 0.6rem 0.75rem; border-radius: 0.6rem; }
+.login-card button { width: 100%; min-height: 2.9rem; }

@@ -18,7 +18,12 @@ async function main(): Promise<void> {
     await db.query('INSERT INTO products (name, price, stock) VALUES ($1, $2, $3)', [name, price, stock]);
   }
   const port = Number(process.env.PORT ?? 3000);
-  createApp(db, { enableFailureSimulation: true, allowLocalAdmin: true, paymentProcessingDelayMs: 6000 }).listen(port, () => {
+  createApp(db, {
+    enableFailureSimulation: true,
+    allowLocalAdmin: true,
+    adminToken: process.env.ADMIN_TOKEN?.trim() || undefined,
+    paymentProcessingDelayMs: 6000,
+  }).listen(port, () => {
     console.log(`API (base en mémoire) prête sur http://localhost:${port}`);
   });
 }

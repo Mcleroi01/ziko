@@ -74,6 +74,50 @@ describe('Accueil de l’API', () => {
   });
 });
 
+describe('Connexion à la gestion du catalogue', () => {
+  const code = 'code-reserve-aux-tests';
+
+  it('redirige vers la page de connexion tant qu’on n’est pas connecté', async () => {
+    const protectedApp = createApp(db, { adminToken: code });
+    await request(protectedApp).get('/').expect(303).expect('Location', '/connexion');
+    await request(protectedApp).get('/connexion').expect('Content-Type', /html/).expect(200, /Connecte-toi pour gérer le catalogue/);
+  });
+
+  it('refuse un code incorrect sans ouvrir de session', async () => {
+    const protectedApp = createApp(db, { adminToken: code });
+    const res = await request(protectedApp).post('/connexion').type('form').send({ code: 'mauvais' })
+      .expect(303).expect('Location', '/connexion?erreur=1');
+    expect(res.headers['set-cookie']).toBeUndefined();
+  });
+
+  it('ouvre une session avec le bon code, puis la ferme à la déconnexion', async () => {
+    const protectedApp = createApp(db, { adminToken: code });
+    const login = await request(protectedApp).post('/connexion').type('form').send({ code })
+      .expect(303).expect('Location', '/');
+    const cookie = login.headers['set-cookie'] as unknown as string[];
+    expect(cookie[0]).toMatch(/^boutique_admin=.+HttpOnly.+SameSite=Strict/);
+
+    await request(protectedApp).get('/').set('Cookie', cookie).expect(200, /Gestion des produits/);
+    await request(protectedApp).get('/connexion').set('Cookie', cookie).expect(303).expect('Location', '/');
+    await request(protectedApp).get('/api/admin/session').set('Cookie', cookie).expect(200, { canManage: true, requiresToken: true });
+    await request(protectedApp).post('/api/products').set('Cookie', cookie)
+      .send({ name: 'Riz de démo', price: 35000, stock: 4 }).expect(201);
+    // Le cookie ne sert pas depuis un autre site.
+    await request(protectedApp).post('/api/products').set('Cookie', cookie).set('Origin', 'https://autre-site.example')
+      .send({ name: 'Intrus', price: 1000, stock: 1 }).expect(401);
+
+    const logout = await request(protectedApp).post('/deconnexion').set('Cookie', cookie)
+      .expect(303).expect('Location', '/connexion');
+    expect((logout.headers['set-cookie'] as unknown as string[])[0]).toMatch(/boutique_admin=;/);
+  });
+
+  it('refuse un cookie de session falsifié', async () => {
+    const protectedApp = createApp(db, { adminToken: code });
+    const forged = `boutique_admin=${Date.now() + 60_000}.signature-inventee`;
+    await request(protectedApp).get('/').set('Cookie', forged).expect(303).expect('Location', '/connexion');
+  });
+});
+
 describe('Produits', () => {
   it('protège les écritures publiques et permet la gestion avec le code administrateur', async () => {
     const protectedApp = createApp(db, { adminToken: 'code-reserve-aux-tests' });

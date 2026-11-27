@@ -6,24 +6,25 @@ const formatter = new Intl.NumberFormat('fr-CD');
 
 let products = [];
 let canManage = false;
-let token = '';
 let editing = null;
 let saving = false;
 let listRequest = 0;
 
-async function request(path, { method = 'GET', body, accessToken = token } = {}) {
+// La session est un cookie HttpOnly posé par /connexion : le navigateur l'envoie tout seul.
+async function request(path, { method = 'GET', body } = {}) {
   const response = await fetch(path, {
     method,
     cache: 'no-store',
     signal: AbortSignal.timeout(12000),
-    headers: {
-      ...(accessToken && { Authorization: 'Bearer ' + accessToken }),
-      ...(body && { 'Content-Type': 'application/json' }),
-    },
+    headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body && JSON.stringify(body),
   });
   if (response.status === 204) return;
   const payload = await response.json().catch(() => null);
+  if (response.status === 401) {
+    // Session expirée : retour à la page de connexion.
+    window.location.assign('/connexion');
+  }
   if (!response.ok || payload === null) {
     const error = new Error(payload?.error?.message ?? 'Le serveur est indisponible. Réessayez dans un instant.');
     error.code = payload?.error?.code;
@@ -89,7 +90,7 @@ async function loadProducts() {
   const attempt = ++listRequest;
   byId('refresh').disabled = true;
   try {
-    const latest = await request('/api/products', { accessToken: '' });
+    const latest = await request('/api/products');
     if (attempt !== listRequest) return;
     products = latest;
     render();
@@ -105,11 +106,12 @@ async function loadProducts() {
 function setAccess(status) {
   canManage = status.canManage;
   byId('add').disabled = !canManage;
+  if (status.requiresToken && !canManage) {
+    window.location.assign('/connexion');
+    return;
+  }
   byId('access').hidden = canManage;
-  byId('connect').hidden = !status.requiresToken;
-  byId('access-message').textContent = status.requiresToken
-    ? 'Connecte-toi pour gérer le catalogue.'
-    : 'Catalogue en lecture seule. Configure ADMIN_TOKEN sur le serveur pour modifier les produits.';
+  byId('logout').hidden = !status.requiresToken;
   render();
 }
 
@@ -176,31 +178,6 @@ form.addEventListener('submit', async (event) => {
   }
 });
 
-byId('connect').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const input = byId('token');
-  const submit = event.submitter;
-  if (submit) submit.disabled = true;
-  try {
-    const candidate = input.value.trim();
-    const session = await request('/api/admin/session', { accessToken: candidate });
-    if (!session.canManage) {
-      notice('Code d’accès incorrect.', true);
-      input.focus();
-      return;
-    }
-    token = candidate;
-    input.value = '';
-    setAccess(session);
-    notice('Gestion du catalogue activée.');
-    byId('add').focus();
-  } catch {
-    notice('Impossible de vérifier le code d’accès.', true);
-  } finally {
-    if (submit) submit.disabled = false;
-  }
-});
-
 byId('add').addEventListener('click', () => openEditor());
 byId('cancel').addEventListener('click', () => editor.close());
 editor.addEventListener('cancel', (event) => { if (saving) event.preventDefault(); });
@@ -209,6 +186,6 @@ byId('refresh').addEventListener('click', loadProducts);
 
 void loadProducts();
 void request('/api/admin/session').then(setAccess).catch(() => notice('Impossible de vérifier l’accès administrateur.', true));
-void request('/api', { accessToken: '' }).then(({ simulation }) => {
+void request('/api').then(({ simulation }) => {
   if (simulation === '/simulation') byId('simulation').hidden = false;
 }).catch(() => {});

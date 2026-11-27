@@ -11,7 +11,12 @@
 <body>
   <header class="topbar"><div class="shell topbar-content">
     <strong>Boutique Kin</strong>
-    <a id="simulation" href="/simulation" hidden>Suivi de la simulation</a>
+    <nav class="topbar-links">
+      <a id="simulation" href="/simulation" hidden>Suivi de la simulation</a>
+      <form id="logout" method="post" action="/deconnexion" hidden>
+        <button type="submit" class="logout">Se déconnecter</button>
+      </form>
+    </nav>
   </div></header>
   <main class="shell workspace">
     <header class="heading">
@@ -19,14 +24,7 @@
       <button class="primary" id="add" type="button" disabled>Ajouter un produit</button>
     </header>
     <section id="access" class="access" aria-label="Accès administrateur" hidden>
-      <p id="access-message"></p>
-      <form id="connect" method="post" hidden>
-        <label for="token">Code d’accès</label>
-        <div class="connect-fields">
-          <input id="token" name="token" type="password" autocomplete="current-password" required>
-          <button class="primary" type="submit">Se connecter</button>
-        </div>
-      </form>
+      <p>Catalogue en lecture seule. Configure ADMIN_TOKEN sur le serveur pour modifier les produits.</p>
     </section>
     <p id="notice" role="status" hidden></p>
     <section class="panel" aria-labelledby="products-title">

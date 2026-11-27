@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boutique Kin · Connexion</title>
+  <link rel="icon" href="/favicon.ico" type="image/png">
+  <link rel="stylesheet" href="/server.css">
+  <script src="/login.js" defer></script>
+</head>
+<body class="login-page">
+  <header class="topbar"><div class="shell topbar-content"><strong>Boutique Kin</strong></div></header>
+  <main class="login-shell">
+    <form class="login-card" method="post" action="/connexion">
+      <h1>Connexion</h1>
+      <p>Connecte-toi pour gérer le catalogue.</p>
+      <p id="error" class="login-error" role="alert" hidden>Code d’accès incorrect. Réessaie.</p>
+      <label for="code">Code d’accès
+        <input id="code" name="code" type="password" autocomplete="current-password" required autofocus>
+      </label>
+      <button class="primary" type="submit">Se connecter</button>
+    </form>
+  </main>
+</body>
+</html>

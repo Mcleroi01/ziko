@@ -32,9 +32,47 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   app.use(helmet());
   if (simulation) app.use('/simulation', simulationRoutes(simulation, products));
 
-  app.get('/', (_req, res) => res.sendFile('index.html', { root: publicFiles }));
+  // Page de connexion séparée : avec ADMIN_TOKEN, la gestion n'est visible qu'après connexion.
+  app.get('/connexion', (req, res) => {
+    if (!admin.requiresToken || admin.status(req).canManage) {
+      res.redirect(303, '/');
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    res.sendFile('login.html', { root: publicFiles });
+  });
+  app.post('/connexion', express.urlencoded({ extended: false, limit: '2kb' }), async (req, res) => {
+    if (!admin.requiresToken) {
+      res.redirect(303, '/');
+      return;
+    }
+    const body = req.body as { code?: unknown } | undefined;
+    const code = typeof body?.code === 'string' ? body.code.trim() : '';
+    if (!admin.checkCode(code)) {
+      // Petit délai : rend les essais de codes à la chaîne plus lents.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      res.redirect(303, '/connexion?erreur=1');
+      return;
+    }
+    admin.startSession(req, res);
+    res.redirect(303, '/');
+  });
+  app.post('/deconnexion', (_req, res) => {
+    admin.endSession(res);
+    res.redirect(303, '/connexion');
+  });
+
+  app.get('/', (req, res) => {
+    if (admin.requiresToken && !admin.status(req).canManage) {
+      res.redirect(303, '/connexion');
+      return;
+    }
+    res.set('Cache-Control', 'no-store');
+    res.sendFile('index.html', { root: publicFiles });
+  });
   app.get('/server.css', (_req, res) => res.sendFile('server.css', { root: publicFiles }));
   app.get('/server.js', (_req, res) => res.sendFile('server.js', { root: publicFiles }));
+  app.get('/login.js', (_req, res) => res.sendFile('login.js', { root: publicFiles }));
 
   app.get('/favicon.ico', (_req, res) => {
     res.set('Cross-Origin-Resource-Policy', 'cross-origin');
