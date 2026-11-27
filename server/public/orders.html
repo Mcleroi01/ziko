@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boutique Kin · Commandes</title>
+  <link rel="icon" href="/favicon.ico" type="image/png">
+  <link rel="stylesheet" href="/server.css">
+  <script src="/orders.js" defer></script>
+</head>
+<body>
+  <header class="topbar"><div class="shell topbar-content">
+    <strong>Boutique Kin</strong>
+    <nav class="topbar-links">
+      <a href="/">Produits</a>
+      <a href="/commandes" aria-current="page">Commandes</a>
+      <form method="post" action="/deconnexion" id="orders-logout" hidden>
+        <button type="submit" class="logout">Se déconnecter</button>
+      </form>
+    </nav>
+  </div></header>
+  <main class="shell workspace">
+    <header class="heading">
+      <div><h1>Commandes</h1><p>Suivez les paiements enregistrés et les réessais reçus par le serveur.</p></div>
+      <button id="reload-orders" type="button">Actualiser</button>
+    </header>
+    <section class="panel" aria-label="Liste des commandes">
+      <form id="order-filters" class="panel-heading catalogue-filters">
+        <label>Recherche<input name="search" type="search" maxlength="120" placeholder="Produit ou référence"></label>
+        <label>Statut<select name="status">
+          <option value="">Tous les statuts</option>
+          <option value="PENDING">En attente</option>
+          <option value="PAID">Payée</option>
+        </select></label>
+        <button type="submit">Rechercher</button>
+      </form>
+      <p id="orders-status" class="empty" role="status">Chargement des commandes…</p>
+      <ul id="order-list" class="order-list"></ul>
+      <nav class="pager" aria-label="Pages de commandes">
+        <button id="previous-page" type="button" disabled>Précédente</button>
+        <span id="page-number">Page 1</span>
+        <button id="next-page" type="button" disabled>Suivante</button>
+      </nav>
+    </section>
+    <section class="panel" id="order-detail" aria-labelledby="detail-heading" hidden>
+      <div class="panel-heading"><div><h2 id="detail-heading" tabindex="-1">Détail de la commande</h2><p id="detail-reference"></p></div></div>
+      <div class="order-detail-content">
+        <p id="detail-status" role="status"></p>
+        <dl id="order-summary" class="order-summary"></dl>
+        <h3>Tentatives de paiement</h3>
+        <p class="order-note">Le journal indique les requêtes reçues. Le serveur peut ignorer qu’un téléphone a perdu le Wi-Fi si le proxy maintient la connexion.</p>
+        <ol id="attempt-list" class="attempt-list"></ol>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

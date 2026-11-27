@@ -119,6 +119,8 @@ Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "detail
 Les anciens chemins restent disponibles pour les versions mobiles déjà distribuées et le contrôle Render sur `/health`.
 Sur Render, les écritures produit demandent une session administrateur. Les scripts peuvent utiliser l’en-tête `Authorization: Bearer <ADMIN_TOKEN>`. Une mise à jour dont la version a changé renvoie `409 PRODUCT_CHANGED`.
 
+Dans l’espace administrateur, [Commandes](https://ziko-tr1i.onrender.com/commandes) liste les commandes et leurs statuts. Le détail montre les requêtes de paiement journalisées, les réessais reconnus, le nombre de paiements enregistrés et les unités décomptées. Ce suivi compte les demandes arrivées au serveur. Une interruption Wi-Fi avant l’envoi peut donc ne laisser aucune trace et une coupure après l’envoi peut être masquée par le proxy.
+
 Réponses de `POST /api/orders/:id/pay` :
 
 | Cas | HTTP | Corps |

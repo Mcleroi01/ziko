@@ -7,6 +7,7 @@ import { isLoopbackRequest, productAdminAccess } from './http/access';
 import { errorHandler, notFoundHandler } from './http/error-handler';
 import { orderRoutes } from './modules/orders/order.routes';
 import { OrderService } from './modules/orders/order.service';
+import { adminOrderRoutes, OrderAudit } from './modules/orders/order-audit';
 import { productRoutes } from './modules/products/product.routes';
 import { SimulatedMobileMoneyGateway } from './modules/payments/mobile-money';
 import { ProductService } from './modules/products/product.service';
@@ -25,6 +26,8 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   const app = express();
   const api = express.Router();
   const products = new ProductService(db);
+  const orders = new OrderService(db, new SimulatedMobileMoneyGateway(options.paymentProcessingDelayMs ?? 0));
+  const audit = new OrderAudit(db);
   const admin = productAdminAccess(options.adminToken, options.allowLocalAdmin ?? false);
   const simulation = options.enableFailureSimulation ? new SimulationJournal(db) : undefined;
   const publicFiles = resolve(__dirname, '../public');
@@ -36,7 +39,7 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   app.get('/connexion', (req, res) => {
     res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' });
     if (!admin.requiresToken || admin.status(req).canManage) {
-      res.redirect(303, '/');
+      res.redirect(303, req.query.suivant === 'commandes' && admin.status(req).canManage ? '/commandes' : '/');
       return;
     }
     res.sendFile('login.html', { root: publicFiles });
@@ -51,16 +54,17 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
       res.redirect(303, '/');
       return;
     }
-    const body = req.body as { code?: unknown } | undefined;
+    const body = req.body as { code?: unknown; suivant?: unknown } | undefined;
+    const ordersRequested = body?.suivant === 'commandes';
     const code = typeof body?.code === 'string' ? body.code.trim() : '';
     if (!admin.checkCode(code)) {
       // Petit délai : rend les essais de codes à la chaîne plus lents.
       await new Promise((resolve) => setTimeout(resolve, 400));
-      res.redirect(303, '/connexion?erreur=1');
+      res.redirect(303, ordersRequested ? '/connexion?suivant=commandes&erreur=1' : '/connexion?erreur=1');
       return;
     }
     admin.startSession(req, res);
-    res.redirect(303, '/');
+    res.redirect(303, ordersRequested ? '/commandes' : '/');
   });
   app.post('/deconnexion', (req, res) => {
     res.set('Cache-Control', 'no-store');
@@ -82,6 +86,17 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   });
   app.get('/server.css', (_req, res) => res.sendFile('server.css', { root: publicFiles }));
   app.get('/server.js', (_req, res) => res.sendFile('server.js', { root: publicFiles }));
+  app.get('/commandes', (req, res) => {
+    res.set({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'same-origin' });
+    if (admin.status(req).canManage) {
+      res.sendFile('orders.html', { root: publicFiles });
+    } else if (admin.requiresToken) {
+      res.redirect(303, '/connexion?suivant=commandes');
+    } else {
+      res.sendStatus(403);
+    }
+  });
+  app.get('/orders.js', (_req, res) => res.sendFile('orders.js', { root: publicFiles }));
   app.get('/login.js', (_req, res) => res.sendFile('login.js', { root: publicFiles }));
 
   app.get('/favicon.ico', (_req, res) => {
@@ -107,7 +122,8 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   });
 
   api.use('/products', productRoutes(products, admin.requireWrite));
-  api.use('/orders', orderRoutes(new OrderService(db, new SimulatedMobileMoneyGateway(options.paymentProcessingDelayMs ?? 0)), { simulation }));
+  api.use('/orders', orderRoutes(orders, { audit, simulation }));
+  api.use('/admin/orders', admin.requireWrite, adminOrderRoutes(audit, orders));
   app.use('/api', api);
   // Les versions mobiles déjà distribuées et le contrôle Render utilisent encore les anciens chemins.
   app.use(api);

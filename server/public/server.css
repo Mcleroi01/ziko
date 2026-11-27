@@ -74,7 +74,7 @@ dialog::backdrop { background: #182c25a0; }
 }
 
 /* Page de connexion */
-.topbar-links { display: flex; align-items: center; gap: 1rem; }
+.topbar-links { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem 1rem; }
 .topbar .logout { min-height: 2.2rem; padding: 0.3rem 0.75rem; background: transparent; border-color: #5f8a76; color: #fff; }
 .topbar .logout:hover { background: #24584a; }
 .login-shell { display: grid; place-items: center; min-height: calc(100vh - 3.75rem); padding: 1.5rem 1rem; }
@@ -83,3 +83,21 @@ dialog::backdrop { background: #182c25a0; }
 .login-card > p { color: var(--muted); }
 .login-card .login-error { color: #9d291f; background: #fbe9e6; padding: 0.6rem 0.75rem; border-radius: 0.6rem; }
 .login-card button { width: 100%; min-height: 2.9rem; }
+.catalogue-filters { justify-content: flex-start; }
+.catalogue-filters input, .catalogue-filters select { min-height: 2.6rem; }
+.catalogue-filters select { padding: 0.45rem 0.7rem; border: 1px solid #bfcfc2; border-radius: 0.6rem; font: inherit; background: #fff; }
+.order-list, .attempt-list { list-style: none; margin: 0; padding: 0; }
+.order-item { padding: 0.9rem 1.25rem; border-top: 1px solid var(--line); display: grid; gap: 0.35rem; justify-items: start; }
+.order-item-heading { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.order-badge { border-radius: 1rem; background: #fff2d8; color: #764507; padding: 0.2rem 0.55rem; font-size: 0.875rem; }
+.order-badge[data-status="PAID"] { background: #e7f4eb; color: #235d43; }
+.order-note, .order-reference { color: var(--muted); overflow-wrap: anywhere; }
+.order-reference { font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.order-item button { margin-top: 0.35rem; }
+.pager { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem; padding: 0.8rem 1.25rem; border-top: 1px solid var(--line); }
+.order-detail-content { padding: 0 1.25rem 1.25rem; }
+.order-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 0.7rem; margin: 0.45rem 0 1.15rem; }
+.order-summary div { padding: 0.7rem; background: #eef3ec; border-radius: 0.6rem; }
+.order-summary dt { color: var(--muted); font-size: 0.9rem; }
+.order-summary dd { margin: 0; font-weight: 650; overflow-wrap: anywhere; }
+.attempt-item { border-top: 1px solid var(--line); margin-top: 0.7rem; padding-top: 0.7rem; }

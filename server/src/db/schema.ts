@@ -46,6 +46,20 @@ ALTER TABLE payments ADD COLUMN IF NOT EXISTS operator TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS phone TEXT;
 ALTER TABLE payments ADD COLUMN IF NOT EXISTS operator_reference TEXT;
 
+CREATE TABLE IF NOT EXISTS order_payment_attempts (
+  id                   BIGSERIAL PRIMARY KEY,
+  order_id             UUID NOT NULL REFERENCES orders(id),
+  payment_id           TEXT NOT NULL,
+  received_at          TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+  completed_at         TIMESTAMPTZ,
+  connection_closed_at TIMESTAMPTZ,
+  outcome              TEXT CHECK (outcome IN ('PAID', 'ALREADY_PROCESSED', 'REJECTED', 'ERROR')),
+  error_code           TEXT
+);
+
+CREATE INDEX IF NOT EXISTS order_payment_attempts_order_idx ON order_payment_attempts (order_id, id DESC);
+CREATE INDEX IF NOT EXISTS orders_recent_idx ON orders (created_at DESC, id DESC);
+
 CREATE TABLE IF NOT EXISTS simulation_events (
   id            BIGSERIAL PRIMARY KEY,
   order_id      UUID NOT NULL,

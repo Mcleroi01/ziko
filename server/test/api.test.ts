@@ -15,7 +15,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec('TRUNCATE simulation_events, payments, orders, products');
+  await db.exec('TRUNCATE order_payment_attempts, simulation_events, payments, orders, products');
 });
 
 afterAll(async () => {
@@ -209,6 +209,27 @@ describe('Produits', () => {
 });
 
 describe('Commandes', () => {
+  it('protège la liste administrative et permet de filtrer une commande par sa référence', async () => {
+    const product = await createProduct({ name: 'Riz catalogue' });
+    const order = await createOrder(product.id, 1);
+    const protectedApp = createApp(db, { adminToken: 'test-commandes' });
+    await request(protectedApp).get('/commandes').expect(303).expect('Location', '/connexion?suivant=commandes');
+    await request(protectedApp).get('/api/admin/orders').expect(401);
+    await request(protectedApp).get(`/api/admin/orders/${order.id}`).expect(401);
+    await request(protectedApp).post('/connexion').type('form').send({ code: 'test-commandes', suivant: 'commandes' })
+      .expect(303).expect('Location', '/commandes');
+    const admin = { Authorization: 'Bearer test-commandes' };
+    await request(protectedApp).get('/commandes').set(admin).expect(200, /Détail de la commande/);
+    const pending = await request(protectedApp).get('/api/admin/orders').set(admin)
+      .query({ search: order.id.slice(0, 8), status: 'PENDING' }).expect('Cache-Control', 'no-store').expect(200);
+    expect(pending.body).toMatchObject({
+      page: 1, hasNext: false,
+      orders: [{ id: order.id, status: 'PENDING', attempts: 0, recordedPayments: 0, unitsDebited: 0 }],
+    });
+    const paid = await request(protectedApp).get('/api/admin/orders').set(admin).query({ status: 'PAID' }).expect(200);
+    expect(paid.body.orders).toEqual([]);
+  });
+
   it('crée une commande en attente avec le total figé', async () => {
     const product = await createProduct({ price: 35000, stock: 10 });
     const order = await createOrder(product.id, 3);
@@ -370,6 +391,16 @@ describe('Paiement : jamais deux fois', () => {
       expect.objectContaining({ orderId: order.id, outcome: 'ORDER_CREATED' }),
     ]);
     expect(dashboard.body.products).toEqual([expect.objectContaining({ id: product.id, stock: 4 })]);
+
+    const overview = await request(demoApp).get('/api/admin/orders').query({ search: 'pay_dropped_1' }).expect(200);
+    expect(overview.body.orders[0]).toMatchObject({
+      id: order.id, status: 'PAID', attempts: 2, replays: 1, recordedPayments: 1, unitsDebited: 1,
+    });
+    const detail = await request(demoApp).get(`/api/admin/orders/${order.id}`).expect(200);
+    expect(detail.body.attempts).toEqual([
+      expect.objectContaining({ paymentId: 'pay_dropped_1', outcome: 'ALREADY_PROCESSED', connectionClosedAt: null }),
+      expect.objectContaining({ paymentId: 'pay_dropped_1', outcome: 'PAID', connectionClosedAt: expect.any(String) }),
+    ]);
   });
 });
 
