@@ -3,15 +3,18 @@ import cors from 'cors';
 import express, { type Express } from 'express';
 import helmet from 'helmet';
 import type { Database } from './db/database';
+import { isLoopbackRequest, productAdminAccess } from './http/access';
 import { errorHandler, notFoundHandler } from './http/error-handler';
 import { orderRoutes } from './modules/orders/order.routes';
 import { OrderService } from './modules/orders/order.service';
 import { productRoutes } from './modules/products/product.routes';
 import { ProductService } from './modules/products/product.service';
-import { isLocalSimulationRequest, SimulationJournal, simulationRoutes } from './modules/simulation/simulation';
+import { SimulationJournal, simulationRoutes } from './modules/simulation/simulation';
 
 export interface AppOptions {
   enableFailureSimulation?: boolean;
+  adminToken?: string;
+  allowLocalAdmin?: boolean;
 }
 
 /** Construit l'application Express. La base est injectée : les tests passent une base en mémoire. */
@@ -19,6 +22,7 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   const app = express();
   const api = express.Router();
   const products = new ProductService(db);
+  const admin = productAdminAccess(options.adminToken, options.allowLocalAdmin ?? false);
   const simulation = options.enableFailureSimulation ? new SimulationJournal(db) : undefined;
   const publicFiles = resolve(__dirname, '../public');
   app.disable('x-powered-by');
@@ -37,7 +41,7 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   api.use(cors());
   api.use(express.json({ limit: '10kb' }));
   api.get('/', (req, res) => {
-    const dashboard = simulation && isLocalSimulationRequest(req) ? { simulation: '/simulation' } : {};
+    const dashboard = simulation && isLoopbackRequest(req) ? { simulation: '/simulation' } : {};
     res.set('Cache-Control', 'no-store');
     res.json({ api: 'Ziko Shop', health: '/api/health', products: '/api/products', ...dashboard });
   });
@@ -46,8 +50,12 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
     res.set('Cache-Control', 'no-store');
     res.json({ status: 'ok' });
   });
+  api.get('/admin/session', (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    res.json(admin.status(req));
+  });
 
-  api.use('/products', productRoutes(products));
+  api.use('/products', productRoutes(products, admin.requireWrite));
   api.use('/orders', orderRoutes(new OrderService(db), { simulation }));
   app.use('/api', api);
   // Les versions mobiles déjà distribuées et le contrôle Render utilisent encore les anciens chemins.

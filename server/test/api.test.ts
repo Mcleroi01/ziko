@@ -11,7 +11,7 @@ let app: Express;
 // Une seule base PostgreSQL (en mémoire) pour le fichier, vidée avant chaque test.
 beforeAll(async () => {
   db = await createTestDatabase();
-  app = createApp(db);
+  app = createApp(db, { allowLocalAdmin: true });
 });
 
 beforeEach(async () => {
@@ -52,7 +52,7 @@ describe('Accueil de l’API', () => {
       .get('/')
       .expect('Cross-Origin-Resource-Policy', 'same-origin')
       .expect('Content-Type', /html/)
-      .expect(200, /Serveur Boutique Kin/);
+      .expect(200, /Gestion des produits/);
     await request(app)
       .get('/api')
       .expect(200, { api: 'Ziko Shop', health: '/api/health', products: '/api/products' });
@@ -75,6 +75,42 @@ describe('Accueil de l’API', () => {
 });
 
 describe('Produits', () => {
+  it('protège les écritures publiques et permet la gestion avec le code administrateur', async () => {
+    const protectedApp = createApp(db, { adminToken: 'code-reserve-aux-tests' });
+    const data = { name: 'Riz de démo', price: 35000, stock: 4 };
+    await request(protectedApp).get('/api/products').expect(200, []);
+    await request(protectedApp).get('/api/admin/session').expect(200, { canManage: false, requiresToken: true });
+    await request(protectedApp).post('/api/products').send(data).expect(401);
+    await request(app).post('/api/products').set('Origin', 'https://public.example').send(data).expect(403);
+    const authorized = { Authorization: 'Bearer code-reserve-aux-tests' };
+    await request(protectedApp).get('/api/admin/session').set(authorized).expect(200, { canManage: true, requiresToken: true });
+    const created = await request(protectedApp).post('/api/products').set(authorized).send(data).expect(201);
+    const path = '/api/products/' + created.body.id;
+    await request(protectedApp).put(path).send({ ...data, version: 1 }).expect(401);
+    await request(protectedApp).delete(path).expect(401);
+    const updated = await request(protectedApp).put(path).set(authorized)
+      .send({ ...data, price: 42000, stock: 5, version: 1 }).expect(200);
+    expect(updated.body).toMatchObject({ price: 42000, stock: 5, version: 2 });
+    await request(protectedApp).delete(path).set(authorized).expect(204);
+    await request(protectedApp).get(path).expect(404);
+    await request(protectedApp).get('/api/products').expect(200, []);
+  });
+
+  it('conserve les commandes et bloque une modification de stock devenue obsolète', async () => {
+    const product = await createProduct({ stock: 4 });
+    const order = await createOrder(product.id, 1);
+    await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'qa_crud_stock' }).expect(200);
+    const path = '/api/products/' + product.id;
+    const stale = await request(app).put(path).send({ name: 'Nouveau nom', price: 42000, stock: 4, version: 1 }).expect(409);
+    expect(stale.body.error).toMatchObject({ code: 'PRODUCT_CHANGED', details: { product: { stock: 3, version: 2 } } });
+    await request(app).delete(path).expect(204);
+    await request(app).post('/api/orders').send({ productId: product.id, quantity: 1 }).expect(404);
+    const history = await request(app).get(`/api/orders/${order.id}`).expect(200);
+    expect(history.body.status).toBe('PAID');
+    const replay = await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'qa_crud_stock' }).expect(200);
+    expect(replay.body.outcome).toBe('ALREADY_PROCESSED');
+  });
+
   it('crée puis liste les produits', async () => {
     await createProduct({ name: 'Sac de riz', price: 62000, stock: 3 });
     const res = await request(app).get('/api/products');
@@ -241,7 +277,7 @@ describe('Paiement : jamais deux fois', () => {
   });
 
   it('simulation de coupure : la réponse est perdue, mais le nouvel essai confirme sans redébiter', async () => {
-    const demoApp = createApp(db, { enableFailureSimulation: true });
+    const demoApp = createApp(db, { enableFailureSimulation: true, allowLocalAdmin: true });
     const product = await createProduct({ stock: 5 });
     const created = await request(demoApp).post('/api/orders').send({ productId: product.id, quantity: 1 }).expect(201);
     const order = created.body as { id: string };

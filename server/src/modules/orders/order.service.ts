@@ -34,7 +34,7 @@ export class OrderService {
     if (!isUuid(input.productId)) throw productNotFound(input.productId);
 
     const { rows } = await this.db.query<{ id: string; price: number; stock: number }>(
-      `SELECT id, price, stock FROM products WHERE id = $1`,
+      `SELECT id, price, stock FROM products WHERE id = $1 AND archived_at IS NULL`,
       [input.productId],
     );
     const product = rows[0];
@@ -105,7 +105,8 @@ export class OrderService {
         // Décompte atomique : la condition « stock >= quantité » est vérifiée et appliquée
         // dans la même instruction, donc deux commandes ne peuvent pas vendre le même article.
         const stockUpdate = await tx.query<{ stock: number }>(
-          `UPDATE products SET stock = stock - $2 WHERE id = $1 AND stock >= $2 RETURNING stock`,
+          `UPDATE products SET stock = stock - $2, version = version + 1
+           WHERE id = $1 AND stock >= $2 RETURNING stock`,
           [order.product_id, order.quantity],
         );
         if (stockUpdate.rowCount === 0) {

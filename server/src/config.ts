@@ -8,6 +8,7 @@ export interface Config {
   databaseUrl: string;
   databaseSsl: boolean;
   enableFailureSimulation: boolean;
+  adminToken?: string;
 }
 
 function readLocalEnv(): NodeJS.ProcessEnv {
@@ -46,5 +47,6 @@ export function loadConfig(
     databaseUrl,
     databaseSsl: env.DATABASE_SSL === 'true',
     enableFailureSimulation: env.ENABLE_FAILURE_SIMULATION === 'true',
+    adminToken: env.ADMIN_TOKEN?.trim() || undefined,
   };
 }

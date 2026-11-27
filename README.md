@@ -99,7 +99,7 @@ Scanner le QR code avec Expo Go (Android) ou l'appareil photo (iPhone).
 
 ## L'API
 
-La page du serveur est accessible à la racine `/`. Le point d’entrée JSON est `/api`.
+Ouvrez la racine `/` pour créer, modifier, rechercher et retirer les produits affichés dans l'app mobile. Le catalogue est enregistré dans PostgreSQL, et retirer un produit conserve les commandes existantes. En développement, lancez `npm run dev` et ouvrez la page depuis le PC. Sur Render, ajoutez un code secret `ADMIN_TOKEN` dans **Environment**, puis utilisez ce code sur la page de gestion. Le point d’entrée JSON est `/api`.
 
 Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "details" } }`. L'app s'appuie sur `code` (stable), et affiche `message` (en français).
 
@@ -108,12 +108,15 @@ Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "detail
 | `POST` | `/api/products` | Créer un produit `{ name, price, stock }` (prix entier en FC) |
 | `GET` | `/api/products?search=` | Lister les produits (recherche par nom facultative) |
 | `GET` | `/api/products/:id` | Fiche produit |
+| `PUT` | `/api/products/:id` | Modifier le nom, le prix et le stock avec la `version` du produit |
+| `DELETE` | `/api/products/:id` | Retirer du catalogue |
 | `POST` | `/api/orders` | Passer commande `{ productId, quantity }` : statut `PENDING` |
 | `GET` | `/api/orders/:id` | Consulter une commande et son statut |
 | `POST` | `/api/orders/:id/pay` | Payer `{ paymentId }` : statut `PAID`, stock décompté |
 | `GET` | `/api/health` | Santé du serveur et de PostgreSQL |
 
 Les anciens chemins restent disponibles pour les versions mobiles déjà distribuées et le contrôle Render sur `/health`.
+Sur Render, les écritures produit requièrent l'en-tête `Authorization: Bearer <ADMIN_TOKEN>`. Une mise à jour dont la version a changé renvoie `409 PRODUCT_CHANGED`.
 
 Réponses de `POST /api/orders/:id/pay` :
 

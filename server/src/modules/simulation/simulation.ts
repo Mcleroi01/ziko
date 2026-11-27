@@ -1,6 +1,7 @@
 import { resolve } from 'node:path';
-import { Router, type Request } from 'express';
+import { Router } from 'express';
 import type { Database } from '../../db/database';
+import { isLoopbackRequest } from '../../http/access';
 import type { ErrorCode } from '../../http/errors';
 import { isUuid } from '../../http/ids';
 import type { PaymentOutcome } from '../orders/order.types';
@@ -59,19 +60,12 @@ export class SimulationJournal {
   }
 }
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
-
-export function isLocalSimulationRequest(req: Request): boolean {
-  return LOOPBACK_HOSTS.has(req.hostname) && LOOPBACK_ADDRESSES.has(req.socket.remoteAddress ?? '');
-}
-
 export function simulationRoutes(journal: SimulationJournal, products: ProductService): Router {
   const router = Router();
   const assets = resolve(__dirname, '../../../public/simulation');
 
   router.use((req, res, next) => {
-    if (!isLocalSimulationRequest(req)) {
+    if (!isLoopbackRequest(req)) {
       next('router');
       return;
     }

@@ -10,7 +10,11 @@ async function main(): Promise<void> {
 
   try {
     await migrate(db);
-    const app = createApp(db, { enableFailureSimulation: config.enableFailureSimulation });
+    const app = createApp(db, {
+      enableFailureSimulation: config.enableFailureSimulation,
+      adminToken: config.adminToken,
+      allowLocalAdmin: process.argv.includes('--local'),
+    });
     const server = app.listen(config.port);
     await once(server, 'listening');
     console.log(`API prête sur le port ${config.port}`);

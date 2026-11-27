@@ -23,6 +23,10 @@ export const createProductSchema = z.object({
 });
 
 export type CreateProductInput = z.infer<typeof createProductSchema>;
+export const updateProductSchema = createProductSchema.extend({
+  version: z.number().int().min(1).max(2_147_483_647),
+});
+export type UpdateProductInput = z.infer<typeof updateProductSchema>;
 
 export const listProductsQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
@@ -34,6 +38,7 @@ export interface Product {
   name: string;
   price: number;
   stock: number;
+  version: number;
   createdAt: string;
 }
 
@@ -43,6 +48,7 @@ export interface ProductRow {
   name: string;
   price: number;
   stock: number;
+  version: number;
   created_at: Date;
 }
 
@@ -52,6 +58,7 @@ export function toProduct(row: ProductRow): Product {
     name: row.name,
     price: row.price,
     stock: row.stock,
+    version: row.version,
     createdAt: row.created_at.toISOString(),
   };
 }

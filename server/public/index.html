@@ -3,29 +3,61 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Boutique Kin · Serveur</title>
+  <title>Boutique Kin · Gestion des produits</title>
   <link rel="icon" href="/favicon.ico" type="image/png">
   <link rel="stylesheet" href="/server.css">
   <script src="/server.js" defer></script>
 </head>
 <body>
-  <main class="shell">
-    <header class="hero">
-      <h1>Serveur Boutique Kin</h1>
-      <p>L’API gère le catalogue, les commandes et les paiements de l’application mobile.</p>
-      <a class="button" href="/api">Ouvrir l’API</a>
-      <a class="button" id="simulation" href="/simulation" hidden>Suivi de la simulation</a>
+  <header class="topbar"><div class="shell topbar-content">
+    <strong>Boutique Kin</strong>
+    <a id="simulation" href="/simulation" hidden>Suivi de la simulation</a>
+  </div></header>
+  <main class="shell workspace">
+    <header class="heading">
+      <div><h1>Gestion des produits</h1><p>Le catalogue affiché dans l’application mobile.</p></div>
+      <button class="primary" id="add" type="button" disabled>Ajouter un produit</button>
     </header>
-    <section class="status" aria-labelledby="status-title">
-      <div>
-        <h2 id="status-title">État du serveur</h2>
-        <p id="health" role="status">Vérification de la connexion…</p>
-      </div>
-      <a href="/api/health">Détails de l’état</a>
+    <section id="access" class="access" aria-label="Accès administrateur" hidden>
+      <p id="access-message"></p>
+      <form id="connect" method="post" hidden>
+        <label for="token">Code d’accès</label>
+        <div class="connect-fields">
+          <input id="token" name="token" type="password" autocomplete="current-password" required>
+          <button class="primary" type="submit">Se connecter</button>
+        </div>
+      </form>
     </section>
-    <nav aria-label="Routes publiques">
-      <a href="/api/products"><strong>Catalogue</strong><span>/api/products</span></a>
-    </nav>
+    <p id="notice" role="status" hidden></p>
+    <section class="panel" aria-labelledby="products-title">
+      <div class="panel-heading">
+        <div><h2 id="products-title">Catalogue</h2><p id="count"></p></div>
+        <div class="catalog-actions">
+          <label>Rechercher un produit <input type="search" id="search" placeholder="Nom du produit"></label>
+          <button id="refresh" type="button">Actualiser</button>
+        </div>
+      </div>
+      <p id="empty" class="empty" role="status">Chargement des produits…</p>
+      <table id="inventory" hidden>
+        <thead><tr><th scope="col">Produit</th><th scope="col">Prix</th><th scope="col">Stock</th><th scope="col">Actions</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </section>
   </main>
+  <dialog id="editor" aria-labelledby="editor-title">
+    <form id="product-form" method="post">
+      <h2 id="editor-title">Ajouter un produit</h2>
+      <label>Nom du produit<input name="name" required maxlength="120" autofocus></label>
+      <div class="numbers">
+        <label>Prix en FC<input name="price" type="number" inputmode="numeric" min="1" max="100000000" step="1" required></label>
+        <label>Stock disponible<input name="stock" type="number" inputmode="numeric" min="0" max="1000000" step="1" required></label>
+      </div>
+      <p class="error" id="editor-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button id="cancel" type="button">Annuler</button>
+        <button id="save" class="primary" type="submit">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>
