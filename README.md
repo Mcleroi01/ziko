@@ -61,12 +61,12 @@ PostgreSQL tourne en mémoire (PGlite), avec 4 produits de démo. Les données d
 ```bash
 cd server
 npm install
-cp .env.example .env        # renseigner DATABASE_URL
+cp .env.example .env        # à faire si .env n'existe pas encore
 npm run seed                # crée les tables + produits de démo
 npm run dev
 ```
 
-Les tables sont créées automatiquement au démarrage.
+Créez la base `ziko` dans PostgreSQL, puis renseignez les identifiants dans `server/.env` avec `DATABASE_URL` ou les champs `DB_*` indiqués dans l'exemple. Avec Node.js 20.12 ou plus récent, `npm run dev` et `npm run seed` utilisent ce fichier en priorité lorsqu'il existe. Les tables sont créées automatiquement au démarrage.
 
 **Tests** (aucune base à installer) :
 
@@ -77,6 +77,8 @@ npm test
 
 ### 2. L'app mobile
 
+Expo exige Node.js 22.13.0 ou plus récent. Vérifiez la version active avec `node --version`.
+
 ```bash
 cd mobile
 npm install
@@ -84,8 +86,10 @@ cp .env.example .env.local
 # Dans .env.local, mettre l'adresse du serveur :
 #   - serveur en ligne : EXPO_PUBLIC_API_URL=https://<...>.onrender.com
 #   - serveur local    : EXPO_PUBLIC_API_URL=http://<IP-de-votre-PC>:3000  (pas "localhost" : le téléphone ne le voit pas)
-npx expo start
+npm start
 ```
+
+Sous Windows, depuis le dossier `mobile`, `demarrer.cmd` lance Expo avec le Node.js portable du projet s'il est installé.
 
 Scanner le QR code avec Expo Go (Android) ou l'appareil photo (iPhone).
 
@@ -144,6 +148,8 @@ Deux façons :
 
 - **Vraie coupure** : sur l'écran Commande, passer le téléphone en mode avion, appuyer sur « Payer » : « Paiement non confirmé ». Réactiver le réseau, puis « Réessayer le paiement » : « Commande payée ».
 - **Coupure au pire moment** (interrupteur « Mode démo » sur l'écran Commande) : le serveur **enregistre** le paiement puis coupe la connexion sans répondre. L'app ne sait pas si c'est passé. « Réessayer » renvoie le même identifiant : le serveur répond « déjà traité », le stock n'a baissé qu'une fois. Ce mode n'existe que si `ENABLE_FAILURE_SIMULATION=true` côté serveur (et `EXPO_PUBLIC_DEMO_TOOLS` côté app).
+
+Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la simulation](http://localhost:3000/simulation) pendant la démonstration. Le tableau se rafraîchit automatiquement et affiche le paiement enregistré avec la réponse coupée, puis le réessai avec le même identifiant et un décompte de zéro. Le journal couvre les événements enregistrés depuis l'ajout du suivi en mode démo.
 
 ---
 

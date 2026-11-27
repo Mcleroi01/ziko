@@ -86,8 +86,8 @@ export function useCheckout(productId: string) {
         } else {
           setState({
             phase: 'uncertain',
-            attempt,
-            message: "Votre dernier paiement n'a pas été confirmé. Vous pouvez réessayer sans risque.",
+            attempt: { ...attempt, productName: order.productName, total: order.total },
+            message: 'Le serveur indique que cette commande est encore en attente.',
           });
         }
       } catch (error) {
@@ -124,9 +124,16 @@ export function useCheckout(productId: string) {
           orderId: order.id,
           // Généré UNE fois, sauvegardé AVANT l'envoi, réutilisé à chaque nouvel essai.
           paymentId: Crypto.randomUUID(),
-          quantity,
+          quantity: order.quantity,
+          productName: order.productName,
+          total: order.total,
         };
-        await saveAttempt(attempt);
+        try {
+          await saveAttempt(attempt);
+        } catch {
+          setState({ phase: 'editing', error: "Impossible d'enregistrer la référence de paiement sur cet appareil. Aucun paiement n'a été envoyé." });
+          return;
+        }
         await sendPayment(attempt, simulateLostResponse);
       } finally {
         inFlight.current = false;

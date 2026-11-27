@@ -11,6 +11,8 @@ export interface PaymentAttempt {
   orderId: string;
   paymentId: string;
   quantity: number;
+  productName?: string;
+  total?: number;
 }
 
 const key = (productId: string) => `payment-attempt:${productId}`;
@@ -29,5 +31,6 @@ export async function saveAttempt(attempt: PaymentAttempt): Promise<void> {
 }
 
 export async function clearAttempt(productId: string): Promise<void> {
-  await AsyncStorage.removeItem(key(productId));
+  // Une confirmation serveur reste valable si le nettoyage local échoue.
+  await AsyncStorage.removeItem(key(productId)).catch(() => {});
 }

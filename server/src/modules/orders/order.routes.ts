@@ -1,11 +1,13 @@
 import { Router, type Request } from 'express';
+import { AppError } from '../../http/errors';
 import { parse } from '../../http/validate';
+import type { SimulationJournal } from '../simulation/simulation';
 import type { OrderService } from './order.service';
 import { createOrderSchema, payOrderSchema } from './order.types';
 
 export interface OrderRoutesOptions {
-  /** Démo uniquement : permet de simuler une réponse perdue après un paiement réussi. */
-  enableFailureSimulation: boolean;
+  /** Présent uniquement en mode démo. */
+  simulation?: SimulationJournal;
 }
 
 export function orderRoutes(orders: OrderService, options: OrderRoutesOptions): Router {
@@ -13,7 +15,9 @@ export function orderRoutes(orders: OrderService, options: OrderRoutesOptions): 
 
   router.post('/', async (req, res) => {
     const input = parse(createOrderSchema, req.body);
-    res.status(201).json(await orders.create(input));
+    const order = await orders.create(input);
+    await options.simulation?.record({ orderId: order.id, outcome: 'ORDER_CREATED' });
+    res.status(201).json(order);
   });
 
   router.get('/:id', async (req, res) => {
@@ -22,9 +26,22 @@ export function orderRoutes(orders: OrderService, options: OrderRoutesOptions): 
 
   router.post('/:id/pay', async (req, res) => {
     const input = parse(payOrderSchema, req.body);
-    const result = await orders.pay(req.params.id, input);
+    const orderId = req.params.id;
+    const { paymentId } = input;
+    const result = await orders.pay(orderId, input).catch(async (error: unknown) => {
+      if (error instanceof AppError) {
+        await options.simulation?.record({ orderId, paymentId, outcome: 'REJECTED', errorCode: error.code });
+      }
+      throw error;
+    });
 
-    if (options.enableFailureSimulation && wantsLostResponse(req)) {
+    const responseLost = Boolean(options.simulation && wantsLostResponse(req));
+    await options.simulation?.record({
+      orderId, paymentId, outcome: result.outcome, responseLost,
+      unitsDebited: result.outcome === 'PAID' ? result.order.quantity : 0,
+    });
+
+    if (responseLost) {
       // Le paiement EST enregistré, mais on coupe la connexion avant de répondre :
       // c'est exactement le cas « le réseau a coupé » que l'app doit savoir gérer.
       req.socket.destroy();

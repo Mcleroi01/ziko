@@ -1,0 +1,79 @@
+:root {
+  color-scheme: dark;
+  --background: #101722;
+  --surface: #182231;
+  --line: #344356;
+  --text: #f0f5fc;
+  --muted: #b4c2d4;
+  --accent: #b4edbd;
+  --amber: #ffdb94;
+  --danger: #ffbaba;
+  font: 100%/1.5 "Segoe UI", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--text); }
+h1, h2, p, dl, dd, ul, ol { margin: 0; }
+a { color: var(--accent); text-underline-offset: 0.22em; }
+button, select { font: inherit; }
+button, select, a { border-radius: 0.4rem; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.container { width: min(100% - 3rem, 76rem); margin-inline: auto; }
+.topbar { border-bottom: 1px solid var(--line); background: var(--surface); }
+.header-content { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 4rem; }
+.brand { font-weight: 700; }
+.header-content a { font-size: 0.9rem; }
+.hero {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  gap: 1.5rem;
+  padding-block: clamp(2rem, 5vw, 4rem) 1.75rem;
+}
+h1 { font-size: clamp(2rem, 4vw, 3.25rem); line-height: 1.12; letter-spacing: -0.045em; }
+.hero p, .panel-heading p, .message { color: var(--muted); }
+.hero > div > p { margin-top: 0.5rem; }
+.controls { display: flex; gap: 0.8rem; align-items: center; flex-wrap: wrap; }
+.controls p { font-size: 0.875rem; }
+.controls p[data-state="ok"] { color: var(--accent); }
+.controls p[data-state="error"] { color: var(--danger); }
+button { padding: 0.55rem 1rem; border: 0; background: var(--accent); color: #16261c; font-weight: 700; cursor: pointer; }
+button:hover { background: #d3f6d8; }
+button:disabled { opacity: 0.65; cursor: wait; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.9rem; }
+.metrics > div, .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 0.75rem; min-width: 0; }
+.metrics > div { padding: 1rem 1.2rem; }
+.metrics dt { color: var(--muted); font-size: 0.9rem; }
+.metrics dd { margin-top: 0.25rem; font-size: 2rem; line-height: 1.25; font-weight: 700; font-variant-numeric: tabular-nums; }
+.workspace { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-block: 1.3rem 3rem; }
+.panel-heading { padding: 1rem 1.2rem; border-bottom: 1px solid var(--line); }
+.journal-heading { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.panel-heading h2 { font-size: 1.2rem; }
+.panel-heading p { font-size: 0.9rem; margin-top: 0.15rem; }
+.filter { color: var(--muted); font-size: 0.9rem; display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; }
+select { background: var(--background); color: var(--text); border: 1px solid var(--line); padding: 0.45rem; max-width: 100%; }
+.message { padding: 1rem 1.2rem; }
+.events, .stock { list-style: none; padding: 0; }
+.events li, .stock li { padding: 0.9rem 1.2rem; }
+.events li + li, .stock li + li { border-top: 1px solid var(--line); }
+.event-heading, .stock li { display: flex; justify-content: space-between; align-items: baseline; gap: 0.6rem; }
+.event-heading { flex-wrap: wrap; }
+.event-title { color: var(--accent); font-weight: 700; }
+.event-title[data-tone="neutral"] { color: var(--text); }
+.event-title[data-tone="warning"] { color: var(--amber); }
+.event-title[data-tone="error"], .out-of-stock { color: var(--danger); }
+time, .event-ids { color: var(--muted); font-size: 0.85rem; }
+.event-details { margin-top: 0.2rem; }
+.event-ids { display: flex; gap: 0.2rem 0.9rem; flex-wrap: wrap; margin-top: 0.3rem; overflow-wrap: anywhere; }
+.stock li strong { font-variant-numeric: tabular-nums; }
+.stock li span { overflow-wrap: anywhere; }
+
+@media (max-width: 52rem) {
+  .workspace { grid-template-columns: 1fr; }
+  .hero { align-items: start; flex-direction: column; }
+}
+@media (max-width: 36rem) {
+  .container { width: calc(100% - 1.5rem); }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics > div, .panel-heading, .events li, .stock li { padding-inline: 0.85rem; }
+}

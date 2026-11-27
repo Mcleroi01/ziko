@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { colors, radius, spacing } from '@/theme';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { formatStock } from '@/lib/format';
+import { colors, contentWidth, radius, spacing } from '@/theme';
 
 interface ButtonProps {
   label: string;
@@ -16,6 +18,7 @@ export function Button({ label, onPress, disabled, loading, variant = 'primary' 
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ disabled: inactive, busy: loading }}
       onPress={onPress}
       disabled={inactive}
@@ -27,7 +30,10 @@ export function Button({ label, onPress, disabled, loading, variant = 'primary' 
       ]}
     >
       {loading ? (
-        <ActivityIndicator color={isPrimary ? colors.onPrimary : colors.text} />
+        <View style={styles.buttonProgress}>
+          <ActivityIndicator color={isPrimary ? colors.onPrimary : colors.text} />
+          <Text style={[styles.buttonLabel, !isPrimary && styles.secondaryLabel]}>{label}</Text>
+        </View>
       ) : (
         <Text style={[styles.buttonLabel, !isPrimary && styles.secondaryLabel]}>{label}</Text>
       )}
@@ -47,7 +53,7 @@ export function LoadingView({ label = 'Chargement…' }: { label?: string }) {
 export function ErrorView({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <View style={styles.center}>
-      <Text style={styles.errorTitle}>Oups</Text>
+      <Text accessibilityRole="header" style={styles.errorTitle}>Chargement impossible</Text>
       <Text style={styles.centerText}>{message}</Text>
       <View style={styles.retry}>
         <Button label="Réessayer" onPress={onRetry} />
@@ -70,7 +76,7 @@ export function Banner({ tone, title, children }: { tone: Tone; title: string; c
   return (
     <View
       accessibilityRole="alert"
-      style={[styles.banner, { backgroundColor: t.backgroundColor, borderColor: t.color }]}
+      style={[styles.banner, { backgroundColor: t.backgroundColor, borderLeftColor: t.color }]}
     >
       <Text style={[styles.bannerTitle, { color: t.color }]}>{title}</Text>
       {children ? <Text style={styles.bannerBody}>{children}</Text> : null}
@@ -78,11 +84,28 @@ export function Banner({ tone, title, children }: { tone: Tone; title: string; c
   );
 }
 
+export function StockBadge({ stock }: { stock: number }) {
+  return (
+    <View style={[styles.stockBadge, stock === 0 && styles.soldOut]}>
+      <Text style={[styles.stockText, stock === 0 && styles.soldOutText]}>{formatStock(stock)}</Text>
+    </View>
+  );
+}
+
+export function ActionFooter({ children }: { children: ReactNode }) {
+  return (
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.footer}>
+      <View style={styles.footerContent}>{children}</View>
+    </SafeAreaView>
+  );
+}
+
 const styles = StyleSheet.create({
   button: {
-    minHeight: 52,
+    minHeight: 54,
     borderRadius: radius.md,
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -90,13 +113,27 @@ const styles = StyleSheet.create({
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   disabled: { opacity: 0.45 },
   pressed: { opacity: 0.8 },
-  buttonLabel: { color: colors.onPrimary, fontSize: 16, fontWeight: '700' },
+  buttonLabel: { color: colors.onPrimary, fontSize: 16, fontWeight: '700', textAlign: 'center' },
+  buttonProgress: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: spacing.sm, flexWrap: 'wrap' },
   secondaryLabel: { color: colors.text },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: spacing.lg, width: '100%', maxWidth: 420, alignSelf: 'center' },
   centerText: { marginTop: spacing.md, fontSize: 16, color: colors.muted, textAlign: 'center' },
   errorTitle: { fontSize: 22, fontWeight: '700', color: colors.text },
   retry: { marginTop: spacing.lg, alignSelf: 'stretch' },
-  banner: { borderWidth: 1, borderRadius: radius.md, padding: spacing.md, gap: spacing.xs },
+  banner: { borderLeftWidth: 4, borderRadius: radius.md, padding: spacing.md, gap: spacing.xs },
   bannerTitle: { fontSize: 16, fontWeight: '700' },
   bannerBody: { fontSize: 15, color: colors.text, lineHeight: 21 },
+  stockBadge: { alignSelf: 'flex-start', borderRadius: radius.md, backgroundColor: colors.successBg, paddingHorizontal: 9, paddingVertical: 4 },
+  stockText: { fontSize: 12, lineHeight: 17, fontWeight: '700', color: colors.success },
+  soldOut: { backgroundColor: colors.dangerBg },
+  soldOutText: { color: colors.danger },
+  footer: { backgroundColor: colors.surface, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  footerContent: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: contentWidth,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    gap: spacing.sm,
+  },
 });

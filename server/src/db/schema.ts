@@ -34,6 +34,17 @@ CREATE TABLE IF NOT EXISTS payments (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
   CONSTRAINT payments_order_id_key UNIQUE (order_id)
 );
+
+CREATE TABLE IF NOT EXISTS simulation_events (
+  id            BIGSERIAL PRIMARY KEY,
+  order_id      UUID NOT NULL,
+  payment_id    TEXT,
+  outcome       TEXT NOT NULL CHECK (outcome IN ('ORDER_CREATED', 'PAID', 'ALREADY_PROCESSED', 'REJECTED')),
+  error_code    TEXT,
+  response_lost BOOLEAN NOT NULL DEFAULT false,
+  units_debited INTEGER NOT NULL DEFAULT 0 CHECK (units_debited >= 0),
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
 `;
 
 export async function migrate(db: { exec(sql: string): Promise<void> }): Promise<void> {

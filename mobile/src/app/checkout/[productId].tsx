@@ -2,15 +2,17 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { shopApi } from '@/api/shop';
-import type { Product } from '@/api/types';
+import type { Order, Product } from '@/api/types';
+import { ProductImage } from '@/components/ProductImage';
 import { QuantityStepper } from '@/components/QuantityStepper';
-import { Banner, Button, ErrorView, LoadingView } from '@/components/ui';
+import { ActionFooter, Banner, Button, ErrorView, LoadingView, StockBadge } from '@/components/ui';
 import { formatFC } from '@/lib/format';
 import { useAsync } from '@/lib/useAsync';
 import { useCheckout, type CheckoutState } from '@/lib/useCheckout';
-import { colors, radius, spacing } from '@/theme';
+import { colors, contentWidth, radius, spacing } from '@/theme';
 
 const DEMO_TOOLS = process.env.EXPO_PUBLIC_DEMO_TOOLS !== 'false';
+const MAX_ORDER_QUANTITY = 1_000;
 
 /** Écran 3 : la commande et son paiement. */
 export default function CheckoutScreen() {
@@ -18,17 +20,20 @@ export default function CheckoutScreen() {
   const product = useAsync(() => shopApi.getProduct(productId), [productId]);
   const checkout = useCheckout(productId);
 
-  if (product.state.status === 'loading' && !product.state.data) return <LoadingView />;
-  if (product.state.status === 'error' && !product.state.data) {
-    return <ErrorView message={product.state.error} onRetry={product.reload} />;
-  }
-  if (checkout.state.phase === 'restoring') return <LoadingView label="Vérification de vos paiements…" />;
+  const { phase } = checkout.state;
+  if (phase === 'restoring') return <LoadingView label="Vérification de vos paiements…" />;
 
-  return <CheckoutContent product={product.state.data!} checkout={checkout} onReloadProduct={product.reload} />;
+  if (!product.state.data && (phase === 'editing' || phase === 'creating-order')) {
+    return product.state.status === 'error'
+      ? <ErrorView message={product.state.error} onRetry={product.reload} />
+      : <LoadingView label="Chargement du produit…" />;
+  }
+
+  return <CheckoutContent product={product.state.data} checkout={checkout} onReloadProduct={product.reload} />;
 }
 
 interface ContentProps {
-  product: Product;
+  product?: Product;
   checkout: ReturnType<typeof useCheckout>;
   onReloadProduct: () => Promise<void>;
 }
@@ -39,13 +44,16 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
   // Démo : le prochain envoi sera enregistré par le serveur, mais sa réponse sera « perdue ».
   const [simulateCut, setSimulateCut] = useState(false);
 
-  // Une fois la commande créée, la quantité est celle de la commande, plus celle du sélecteur.
-  const lockedQuantity = 'attempt' in state ? state.attempt.quantity : state.phase === 'paid' ? state.order.quantity : null;
-  const shownQuantity = lockedQuantity ?? quantity;
-  const total = state.phase === 'paid' ? state.order.total : product.price * shownQuantity;
-  const busy = state.phase === 'creating-order' || state.phase === 'paying';
+  const attempt = 'attempt' in state ? state.attempt : null;
   const editable = state.phase === 'editing';
-  const maxQuantity = Math.max(1, product.stock);
+  const soldOut = !product?.stock;
+  const maxQuantity = Math.max(1, Math.min(product?.stock ?? 0, MAX_ORDER_QUANTITY));
+  const shownQuantity = attempt?.quantity ?? Math.min(quantity, maxQuantity);
+  const productName = attempt?.productName ?? product?.name;
+  const unitPrice = attempt
+    ? (attempt.total === undefined ? null : attempt.total / attempt.quantity)
+    : product?.price;
+  const total = attempt?.total ?? ((editable || state.phase === 'creating-order') && product ? product.price * shownQuantity : null);
 
   const takeSimulateFlag = () => {
     const flag = simulateCut;
@@ -54,58 +62,83 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
   };
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-      <View style={styles.card}>
-        <Text style={styles.name}>{product.name}</Text>
-        <Text style={styles.muted}>{formatFC(product.price)} l'unité</Text>
+    <View style={styles.screen}>
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        {state.phase === 'paid' ? <Receipt order={state.order} confirmation={state.confirmation} /> : (
+          <>
+            <StatusMessage state={state} />
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle} accessibilityRole="header">Récapitulatif</Text>
+              <View style={styles.productRow}>
+                {productName ? <ProductImage name={productName} style={styles.thumbnail} /> : null}
+                <View style={styles.productText}>
+                  <Text style={styles.name}>{productName ?? 'Votre commande'}</Text>
+                  {unitPrice != null ? <Text style={styles.muted}>{formatFC(unitPrice)} par unité</Text> : null}
+                </View>
+              </View>
 
-        <View style={styles.row}>
-          <Text style={styles.label}>Quantité</Text>
-          {editable ? (
-            <QuantityStepper value={quantity} max={maxQuantity} onChange={setQuantity} />
-          ) : (
-            <Text style={styles.value}>{shownQuantity}</Text>
-          )}
-        </View>
-        {editable ? <Text style={styles.muted}>{product.stock} disponible(s)</Text> : null}
+              {state.phase !== 'rejected' ? (
+                <>
+                  <View style={styles.row}>
+                    <View style={styles.quantityLabel}>
+                      <Text style={styles.label}>Quantité</Text>
+                      {editable && product ? <StockBadge stock={product.stock} /> : null}
+                    </View>
+                    {editable && product?.stock ? (
+                      <QuantityStepper value={shownQuantity} max={maxQuantity} onChange={setQuantity} />
+                    ) : (
+                      <Text style={styles.value}>{product?.stock === 0 && editable ? '—' : shownQuantity}</Text>
+                    )}
+                  </View>
+                  <View style={[styles.row, styles.totalRow]}>
+                    <Text style={styles.label}>Total</Text>
+                    <Text style={styles.total} accessibilityLiveRegion="polite">
+                      {editable && soldOut ? '—' : total != null ? formatFC(total) : 'À confirmer'}
+                    </Text>
+                  </View>
+                </>
+              ) : null}
+            </View>
 
-        <View style={[styles.row, styles.totalRow]}>
-          <Text style={styles.label}>Total</Text>
-          <Text style={styles.total}>{formatFC(total)}</Text>
-        </View>
-      </View>
+            {attempt ? <Reference label="Référence du paiement" value={attempt.paymentId} /> : null}
 
-      <StatusMessage state={state} />
+            {DEMO_TOOLS && ((editable && !soldOut) || state.phase === 'uncertain') ? (
+              <View style={styles.demo}>
+                <View style={styles.demoText}>
+                  <Text style={styles.demoTitle}>Mode démo</Text>
+                  <Text style={styles.muted}>Couper la réponse du serveur après le paiement.</Text>
+                </View>
+                <Switch
+                  value={simulateCut}
+                  onValueChange={setSimulateCut}
+                  accessibilityLabel="Simuler une coupure réseau"
+                  trackColor={{ false: colors.border, true: colors.primary }}
+                />
+              </View>
+            ) : null}
+          </>
+        )}
+      </ScrollView>
 
-      <Actions
-        state={state}
-        busy={busy}
-        soldOut={product.stock === 0}
-        onPay={() => checkout.pay(quantity, takeSimulateFlag())}
-        onRetry={() => checkout.retry(takeSimulateFlag())}
-        onStartOver={() => {
-          setQuantity(1);
-          checkout.startOver();
-          void onReloadProduct();
-        }}
-      />
-
-      {DEMO_TOOLS && (state.phase === 'editing' || state.phase === 'uncertain') ? (
-        <View style={styles.demo}>
-          <View style={styles.demoText}>
-            <Text style={styles.demoTitle}>Mode démo : simuler une coupure</Text>
-            <Text style={styles.muted}>
-              Le serveur enregistrera le paiement, mais sa réponse n'arrivera jamais au téléphone.
-            </Text>
-          </View>
-          <Switch value={simulateCut} onValueChange={setSimulateCut} accessibilityLabel="Simuler une coupure réseau" />
-        </View>
-      ) : null}
-    </ScrollView>
+      <ActionFooter>
+        <Actions
+          state={state}
+          total={total}
+          soldOut={soldOut}
+          onPay={() => { void checkout.pay(shownQuantity, takeSimulateFlag()); }}
+          onRetry={() => { void checkout.retry(takeSimulateFlag()); }}
+          onStartOver={() => {
+            setQuantity(1);
+            checkout.startOver();
+            void onReloadProduct();
+          }}
+        />
+      </ActionFooter>
+    </View>
   );
 }
 
-function StatusMessage({ state }: { state: CheckoutState }) {
+function StatusMessage({ state }: { state: Exclude<CheckoutState, { phase: 'paid' }> }) {
   switch (state.phase) {
     case 'editing':
       return state.error ? (
@@ -113,27 +146,11 @@ function StatusMessage({ state }: { state: CheckoutState }) {
           {state.error}
         </Banner>
       ) : null;
-    case 'creating-order':
-      return <Banner tone="info" title="Création de la commande…" />;
-    case 'paying':
-      return <Banner tone="info" title="Paiement en cours…">Merci de patienter, ne fermez pas l'application.</Banner>;
     case 'uncertain':
       return (
         <Banner tone="warning" title="Paiement non confirmé">
           {state.message}
-          {'\n\n'}Nous ne savons pas encore si votre paiement est passé. Vous pouvez réessayer sans crainte : c'est le
-          même paiement qui sera renvoyé, vous ne serez jamais débité deux fois.
-          {'\n\n'}Réf. paiement : {shortRef(state.attempt.paymentId)}
-        </Banner>
-      );
-    case 'paid':
-      return (
-        <Banner tone="success" title="Commande payée ✓">
-          {state.confirmation === 'now'
-            ? 'Votre paiement a bien été reçu.'
-            : "Votre paiement avait déjà été reçu. Aucun nouveau débit n'a été effectué."}
-          {'\n\n'}Commande n° {shortRef(state.order.id)} · {formatFC(state.order.total)}
-          {state.order.paymentId ? `\nRéf. paiement : ${shortRef(state.order.paymentId)}` : ''}
+          {'\n\n'}Réessayez avec la même référence. Si le paiement est déjà passé, aucun montant ne sera prélevé à nouveau.
         </Banner>
       );
     case 'rejected':
@@ -143,36 +160,74 @@ function StatusMessage({ state }: { state: CheckoutState }) {
           {'\n\n'}Vous n'avez pas été débité.
         </Banner>
       );
-    case 'restoring':
+    default:
       return null;
   }
 }
 
+function Receipt({ order, confirmation }: { order: Order; confirmation: Extract<CheckoutState, { phase: 'paid' }>['confirmation'] }) {
+  return (
+    <>
+      <View style={styles.receipt} accessibilityLiveRegion="polite">
+        <View style={styles.check} aria-hidden><Text style={styles.checkText}>✓</Text></View>
+        <Text style={styles.receiptTitle} accessibilityRole="header">Commande payée</Text>
+        <Text style={styles.receiptAmount}>{formatFC(order.total)}</Text>
+        <Text style={styles.receiptMessage}>
+          {confirmation === 'now' ? 'Votre paiement a bien été reçu.' : 'Votre paiement était déjà enregistré. Aucun nouveau débit.'}
+        </Text>
+      </View>
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle} accessibilityRole="header">Détails de la commande</Text>
+        <View style={styles.productRow}>
+          <ProductImage name={order.productName} style={styles.thumbnail} />
+          <View style={styles.productText}>
+            <Text style={styles.name}>{order.productName}</Text>
+            <Text style={styles.muted}>Quantité {order.quantity}</Text>
+          </View>
+        </View>
+        <Reference label="Référence de la commande" value={order.id} />
+        {order.paymentId ? <Reference label="Référence du paiement" value={order.paymentId} /> : null}
+      </View>
+    </>
+  );
+}
+
+function Reference({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.reference}>
+      <Text style={styles.muted}>{label}</Text>
+      <Text style={styles.referenceValue} selectable>{value}</Text>
+    </View>
+  );
+}
+
 interface ActionsProps {
   state: CheckoutState;
-  busy: boolean;
+  total: number | null;
   soldOut: boolean;
   onPay: () => void;
   onRetry: () => void;
   onStartOver: () => void;
 }
 
-function Actions({ state, busy, soldOut, onPay, onRetry, onStartOver }: ActionsProps) {
+function Actions({ state, total, soldOut, onPay, onRetry, onStartOver }: ActionsProps) {
   switch (state.phase) {
     case 'editing':
+      return <Button label={soldOut || total == null ? 'Indisponible' : `Payer ${formatFC(total)}`} onPress={onPay} disabled={soldOut || total == null} />;
     case 'creating-order':
+      return <Button label="Création de la commande…" onPress={onPay} loading />;
     case 'paying':
-      return <Button label="Payer" onPress={onPay} loading={busy} disabled={soldOut} />;
+      return <Button label="Paiement en cours…" onPress={onPay} loading />;
     case 'uncertain':
       return <Button label="Réessayer le paiement" onPress={onRetry} />;
     case 'paid':
       return <Button label="Retour à la boutique" onPress={goHome} />;
     case 'rejected':
       return (
-        <View style={styles.actions}>
+        <>
           <Button label="Recommencer" onPress={onStartOver} />
           <Button label="Retour à la boutique" variant="secondary" onPress={goHome} />
-        </View>
+        </>
       );
     case 'restoring':
       return null;
@@ -185,29 +240,29 @@ function goHome(): void {
   else router.replace('/');
 }
 
-/** Les 8 premiers caractères suffisent pour qu'un client cite sa référence au service client. */
-function shortRef(id: string): string {
-  return id.slice(0, 8).toUpperCase();
-}
-
 const styles = StyleSheet.create({
-  container: { padding: spacing.md, gap: spacing.md },
+  screen: { flex: 1 },
+  container: { padding: spacing.md, gap: spacing.md, width: '100%', maxWidth: contentWidth, alignSelf: 'center' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.sm,
+    padding: spacing.md,
+    gap: spacing.md,
   },
-  name: { fontSize: 20, fontWeight: '700', color: colors.text },
-  muted: { fontSize: 14, color: colors.muted },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.md, marginTop: spacing.sm },
-  totalRow: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md, marginTop: spacing.md },
-  label: { fontSize: 16, color: colors.text },
-  value: { fontSize: 20, fontWeight: '700', color: colors.text },
-  total: { fontSize: 22, fontWeight: '800', color: colors.text, flexShrink: 1, textAlign: 'right' },
-  actions: { gap: spacing.sm },
+  sectionTitle: { fontSize: 20, fontWeight: '800', color: colors.text, letterSpacing: -0.35 },
+  productRow: { flexDirection: 'row', gap: 12, alignItems: 'center' },
+  productText: { flex: 1, minWidth: 0, gap: spacing.xs },
+  thumbnail: { width: 68, borderRadius: radius.md },
+  name: { fontSize: 17, fontWeight: '700', color: colors.text },
+  muted: { fontSize: 14, lineHeight: 20, color: colors.muted },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm },
+  quantityLabel: { gap: spacing.xs, flexShrink: 1 },
+  totalRow: { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: spacing.md },
+  label: { fontSize: 16, fontWeight: '700', color: colors.text },
+  value: { fontSize: 19, fontWeight: '700', color: colors.text },
+  total: { fontSize: 24, fontWeight: '800', color: colors.primary, fontVariant: ['tabular-nums'], flexShrink: 1 },
   demo: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -215,9 +270,17 @@ const styles = StyleSheet.create({
     padding: spacing.md,
     borderRadius: radius.md,
     borderWidth: 1,
-    borderStyle: 'dashed',
     borderColor: colors.border,
+    backgroundColor: colors.surface,
   },
   demoText: { flex: 1, gap: spacing.xs },
-  demoTitle: { fontSize: 14, fontWeight: '600', color: colors.text },
+  demoTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
+  receipt: { alignItems: 'center', borderRadius: radius.xl, backgroundColor: colors.successBg, padding: spacing.lg, gap: spacing.sm },
+  check: { alignItems: 'center', justifyContent: 'center', width: 50, height: 50, borderRadius: 25, backgroundColor: colors.primary },
+  checkText: { color: colors.onPrimary, fontWeight: '800', fontSize: 25 },
+  receiptTitle: { fontWeight: '800', fontSize: 25, textAlign: 'center', color: colors.primary },
+  receiptAmount: { fontWeight: '800', fontSize: 33, color: colors.text, textAlign: 'center', fontVariant: ['tabular-nums'] },
+  receiptMessage: { color: colors.success, fontSize: 15, lineHeight: 21, textAlign: 'center' },
+  reference: { backgroundColor: colors.tinted, borderRadius: radius.md, padding: 12, gap: spacing.xs },
+  referenceValue: { fontSize: 13, lineHeight: 19, fontWeight: '600', color: colors.text, fontVariant: ['tabular-nums'] },
 });

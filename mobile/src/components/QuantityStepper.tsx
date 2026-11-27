@@ -31,8 +31,7 @@ function StepButton({ label, a11y, enabled, onPress }: { label: string; a11y: st
       accessibilityState={{ disabled: !enabled }}
       disabled={!enabled}
       onPress={onPress}
-      hitSlop={8}
-      style={[styles.step, !enabled && styles.disabled]}
+      style={({ pressed }) => [styles.step, !enabled && styles.disabled, pressed && styles.pressed]}
     >
       <Text style={styles.stepLabel}>{label}</Text>
     </Pressable>
@@ -40,18 +39,19 @@ function StepButton({ label, a11y, enabled, onPress }: { label: string; a11y: st
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.md },
+  row: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   step: {
     width: 48,
     height: 48,
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.surface,
+    backgroundColor: colors.tinted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stepLabel: { fontSize: 24, fontWeight: '600', color: colors.text },
-  value: { minWidth: 40, textAlign: 'center', fontSize: 22, fontWeight: '700', color: colors.text },
-  disabled: { opacity: 0.35 },
+  value: { minWidth: 30, textAlign: 'center', fontSize: 20, fontWeight: '700', color: colors.text, fontVariant: ['tabular-nums'] },
+  disabled: { opacity: 0.48 },
+  pressed: { backgroundColor: colors.accent },
 });

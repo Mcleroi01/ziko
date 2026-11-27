@@ -61,7 +61,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new NetworkError(
       controller.signal.aborted
         ? 'Le serveur met trop de temps à répondre.'
-        : 'Impossible de joindre le serveur. Vérifiez votre connexion internet.',
+        : 'Le serveur de la boutique est injoignable. Vérifiez votre connexion, puis réessayez.',
     );
   } finally {
     clearTimeout(timer);

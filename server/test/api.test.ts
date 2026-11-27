@@ -15,7 +15,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await db.exec('TRUNCATE payments, orders, products');
+  await db.exec('TRUNCATE simulation_events, payments, orders, products');
 });
 
 afterAll(async () => {
@@ -45,6 +45,24 @@ async function paymentCount(): Promise<number> {
   const { rows } = await db.query<{ n: number }>('SELECT count(*)::int AS n FROM payments');
   return rows[0]!.n;
 }
+
+describe('Accueil de l’API', () => {
+  it('indique les routes disponibles à la racine', async () => {
+    await request(app)
+      .get('/')
+      .expect('Cross-Origin-Resource-Policy', 'same-origin')
+      .expect(200, { api: 'Ziko Shop', health: '/health', products: '/products' });
+  });
+
+  it('répond à la requête automatique du navigateur pour le favicon', async () => {
+    const response = await request(app)
+      .get('/favicon.ico')
+      .expect('Cross-Origin-Resource-Policy', 'cross-origin')
+      .expect('Content-Type', 'image/png')
+      .expect(200);
+    expect(response.body.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  });
+});
 
 describe('Produits', () => {
   it('crée puis liste les produits', async () => {
@@ -215,7 +233,11 @@ describe('Paiement : jamais deux fois', () => {
   it('simulation de coupure : la réponse est perdue, mais le nouvel essai confirme sans redébiter', async () => {
     const demoApp = createApp(db, { enableFailureSimulation: true });
     const product = await createProduct({ stock: 5 });
-    const order = await createOrder(product.id, 1);
+    const created = await request(demoApp).post('/orders').send({ productId: product.id, quantity: 1 }).expect(201);
+    const order = created.body as { id: string };
+    await request(demoApp).get('/simulation').expect(200).expect(/Suivi de la simulation/);
+    await request(demoApp).get('/simulation/state').set('Host', 'public.example').expect(404);
+    await request(app).get('/simulation/state').expect(404);
 
     await expect(
       request(demoApp)
@@ -228,6 +250,15 @@ describe('Paiement : jamais deux fois', () => {
     expect(retry.body.outcome).toBe('ALREADY_PROCESSED');
     expect(await stockOf(product.id)).toBe(4);
     expect(await paymentCount()).toBe(1);
+
+    const dashboard = await request(demoApp).get('/simulation/state').expect('Cache-Control', 'no-store').expect(200);
+    expect(dashboard.body.totals).toEqual({ pendingOrders: 0, payments: 1, replays: 1, lostResponses: 1 });
+    expect(dashboard.body.events).toEqual([
+      expect.objectContaining({ orderId: order.id, paymentId: 'pay_dropped_1', outcome: 'ALREADY_PROCESSED', unitsDebited: 0, responseLost: false }),
+      expect.objectContaining({ orderId: order.id, paymentId: 'pay_dropped_1', outcome: 'PAID', unitsDebited: 1, responseLost: true }),
+      expect.objectContaining({ orderId: order.id, outcome: 'ORDER_CREATED' }),
+    ]);
+    expect(dashboard.body.products).toEqual([expect.objectContaining({ id: product.id, stock: 4 })]);
   });
 });
 
