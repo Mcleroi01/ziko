@@ -3,6 +3,9 @@ import type { ApiErrorBody, ApiErrorCode } from './types';
 const serverUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').trim().replace(/\/+$/, '');
 const API_URL = serverUrl && !serverUrl.endsWith('/api') ? `${serverUrl}/api` : serverUrl;
 const TIMEOUT_MS = 15_000;
+const RENDER_READ_TIMEOUT_MS = 75_000;
+const RENDER_WAKE_RETRY_MS = 2_500;
+const usesRender = /^https:\/\/[^/]+\.onrender\.com\//i.test(API_URL);
 
 /**
  * Le serveur a répondu, avec une erreur métier (stock insuffisant, commande introuvable...).
@@ -43,21 +46,37 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     throw new NetworkError("L'adresse du serveur n'est pas configurée (EXPO_PUBLIC_API_URL).");
   }
 
+  const method = options.method ?? 'GET';
+  const waitForRender = usesRender && method === 'GET';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => controller.abort(), waitForRender ? RENDER_READ_TIMEOUT_MS : TIMEOUT_MS);
+  const url = `${API_URL}${path}`;
+  const request: RequestInit = {
+    method,
+    headers: {
+      Accept: 'application/json',
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+      ...options.headers,
+    },
+    ...(method === 'GET' && { cache: 'no-store' }),
+    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    signal: controller.signal,
+  };
 
   let response: Response;
+  let payload: unknown;
   try {
-    response = await fetch(`${API_URL}${path}`, {
-      method: options.method ?? 'GET',
-      headers: {
-        Accept: 'application/json',
-        ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...options.headers,
-      },
-      body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
-      signal: controller.signal,
-    });
+    response = await fetch(url, request);
+    // Pendant son réveil, Render peut renvoyer une page de chargement en HTTP 503.
+    while (
+      waitForRender &&
+      response.status === 503 &&
+      !response.headers.get('Content-Type')?.includes('application/json')
+    ) {
+      await new Promise<void>((resolve) => setTimeout(resolve, RENDER_WAKE_RETRY_MS));
+      response = await fetch(url, request);
+    }
+    payload = await response.json().catch(() => null);
   } catch {
     throw new NetworkError(
       controller.signal.aborted
@@ -68,9 +87,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     clearTimeout(timer);
   }
 
-  const payload: unknown = await response.json().catch(() => null);
-
-  if (response.ok) return payload as T;
+  if (response.ok && payload !== null) return payload as T;
 
   // Erreur 5xx ou réponse illisible : l'issue est incertaine, on la traite comme un problème réseau.
   if (response.status >= 500 || !isApiErrorBody(payload)) {
