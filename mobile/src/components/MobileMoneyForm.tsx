@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { useState } from 'react';
+import { Keyboard, Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { MobileMoneyOperator } from '@/api/types';
 import { OPERATORS, phoneError } from '@/lib/mobile-money';
 import { colors, radius, spacing } from '@/theme';
@@ -13,6 +14,7 @@ interface Props {
 
 /** Choix de l'opérateur Mobile Money et saisie du numéro qui sera débité. */
 export function MobileMoneyForm({ operator, phone, onOperatorChange, onPhoneChange, showTestHint }: Props) {
+  const [focused, setFocused] = useState(false);
   const error = phoneError(phone, operator);
   return (
     <View style={styles.card}>
@@ -27,7 +29,10 @@ export function MobileMoneyForm({ operator, phone, onOperatorChange, onPhoneChan
               accessibilityRole="radio"
               accessibilityState={{ selected }}
               accessibilityLabel={op.label}
-              onPress={() => onOperatorChange(op.id)}
+              onPress={() => {
+                Keyboard.dismiss();
+                onOperatorChange(op.id);
+              }}
               style={[styles.operator, selected && { borderColor: op.color, backgroundColor: `${op.color}14` }]}
             >
               <View style={[styles.dot, { backgroundColor: op.color }]} />
@@ -40,15 +45,27 @@ export function MobileMoneyForm({ operator, phone, onOperatorChange, onPhoneChan
       </View>
 
       <View style={styles.field}>
-        <Text style={styles.label}>Numéro à débiter</Text>
+        <View style={styles.fieldHeader}>
+          <Text style={styles.label}>Numéro à débiter</Text>
+          {Platform.OS !== 'ios' && (focused || phone.length > 0) ? (
+            <Pressable accessibilityRole="button" onPress={Keyboard.dismiss} style={styles.done}>
+              <Text style={styles.doneLabel}>Terminé</Text>
+            </Pressable>
+          ) : null}
+        </View>
         <TextInput
           value={phone}
           onChangeText={onPhoneChange}
           placeholder="081 234 5678"
           placeholderTextColor={colors.muted}
           keyboardType="phone-pad"
+          returnKeyType="done"
+          inputAccessoryViewButtonLabel={Platform.OS === 'ios' ? 'Terminé' : undefined}
+          submitBehavior="blurAndSubmit"
+          onSubmitEditing={Keyboard.dismiss}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
           autoComplete="tel"
-          textContentType="telephoneNumber"
           maxLength={18}
           style={[styles.input, error ? styles.inputError : null]}
           accessibilityLabel="Numéro Mobile Money"
@@ -89,7 +106,10 @@ const styles = StyleSheet.create({
   operatorLabel: { flexShrink: 1, fontSize: 14, fontWeight: '600', color: colors.text },
   operatorLabelSelected: { fontWeight: '800' },
   field: { gap: spacing.xs },
-  label: { fontSize: 15, fontWeight: '700', color: colors.text },
+  fieldHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.sm, minHeight: 44 },
+  label: { fontSize: 15, fontWeight: '700', color: colors.text, flexShrink: 1 },
+  done: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.sm },
+  doneLabel: { fontSize: 15, fontWeight: '700', color: colors.primary },
   input: {
     minHeight: 50,
     borderWidth: 1,

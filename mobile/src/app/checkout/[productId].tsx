@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Keyboard, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { shopApi, type MobileMoneyDetails } from '@/api/shop';
 import type { MobileMoneyOperator, Order, Product } from '@/api/types';
 import { MobileMoneyForm } from '@/components/MobileMoneyForm';
@@ -80,7 +80,12 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
 
   return (
     <View style={styles.screen}>
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        contentContainerStyle={styles.container}
+        automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
+        keyboardDismissMode={Platform.select({ ios: 'interactive', android: 'on-drag', default: 'none' })}
+        keyboardShouldPersistTaps="handled"
+      >
         {online === false && state.phase !== 'paid' ? (
           <Banner tone="danger" title="Pas de connexion internet">
             Vérifiez votre Wi-Fi ou vos données mobiles.
@@ -114,7 +119,10 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
                       {editable && product ? <StockBadge stock={product.stock} /> : null}
                     </View>
                     {editable && product?.stock ? (
-                      <QuantityStepper value={shownQuantity} max={maxQuantity} onChange={setQuantity} />
+                      <QuantityStepper value={shownQuantity} max={maxQuantity} onChange={(value) => {
+                        Keyboard.dismiss();
+                        setQuantity(value);
+                      }} />
                     ) : (
                       <Text style={styles.value}>{product?.stock === 0 && editable ? '—' : shownQuantity}</Text>
                     )}
@@ -149,7 +157,10 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
                 </View>
                 <Switch
                   value={simulateCut}
-                  onValueChange={setSimulateCut}
+                  onValueChange={(value) => {
+                    Keyboard.dismiss();
+                    setSimulateCut(value);
+                  }}
                   accessibilityLabel="Simuler une coupure réseau"
                   trackColor={{ false: colors.border, true: colors.primary }}
                 />
@@ -167,6 +178,7 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
           canPay={mobileMoney !== null}
           online={online}
           onPay={() => {
+            Keyboard.dismiss();
             if (mobileMoney) void checkout.pay(shownQuantity, mobileMoney, takeSimulateFlag());
           }}
           onRetry={() => { void checkout.retry(takeSimulateFlag()); }}

@@ -6,8 +6,9 @@ Une boutique de Kinshasa qui vend sur mobile : une **API** (TypeScript, Express,
 
 | | |
 |---|---|
-| Serveur en ligne | `https://<à-compléter>.onrender.com` |
-| App (expo.dev) | `https://expo.dev/accounts/<compte>/projects/ziko-boutique` |
+| Gestion des produits | [Serveur Boutique Kin](https://ziko-tr1i.onrender.com/) |
+| API mobile | [Catalogue public](https://ziko-tr1i.onrender.com/api/products) · [État de l’API](https://ziko-tr1i.onrender.com/api/health) |
+| Projet Expo | [@mcleroi/ziko-boutique](https://expo.dev/accounts/mcleroi/projects/ziko-boutique) |
 | Choix techniques détaillés | [docs/DECISIONS.md](docs/DECISIONS.md) |
 
 ```
@@ -33,7 +34,7 @@ Une boutique de Kinshasa qui vend sur mobile : une **API** (TypeScript, Express,
 
 ## Lancer le projet
 
-Prérequis : Node.js 20+, npm. Docker est facultatif.
+Utilisez Node.js 22.13 ou plus récent pour lancer le serveur et l’app Expo. Docker est facultatif.
 
 ### 1. Le serveur
 
@@ -84,22 +85,22 @@ Expo exige Node.js 22.13.0 ou plus récent. Vérifiez la version active avec `no
 ```bash
 cd mobile
 npm install
-cp .env.example .env.local
+cp .env.example .env.local  # à faire si .env.local n'existe pas encore
 # Dans .env.local, mettre l'adresse du serveur :
-#   - serveur en ligne : EXPO_PUBLIC_API_URL=https://<...>.onrender.com/api
+#   - serveur en ligne : EXPO_PUBLIC_API_URL=https://ziko-tr1i.onrender.com/api
 #   - serveur local    : EXPO_PUBLIC_API_URL=http://<IP-de-votre-PC>:3000/api
 npm start
 ```
 
 Sous Windows, depuis le dossier `mobile`, `demarrer.cmd` lance Expo avec le Node.js portable du projet s'il est installé.
 
-Scanner le QR code avec Expo Go (Android) ou l'appareil photo (iPhone).
+Scanner le QR code avec Expo Go sur Android ou avec l’appareil photo sur iPhone. Sur un iPhone physique, connectez Expo Go et Expo CLI au même compte avec `npx expo login` si nécessaire.
 
 ---
 
 ## L'API
 
-Ouvrez la racine `/` pour créer, modifier, rechercher et retirer les produits affichés dans l'app mobile. Le catalogue est enregistré dans PostgreSQL, et retirer un produit conserve les commandes existantes. En développement, lancez `npm run dev` et ouvrez la page depuis le PC. Sur Render, ajoutez un code secret `ADMIN_TOKEN` dans **Environment**, puis utilisez ce code sur la page de gestion. Le point d’entrée JSON est `/api`.
+Ouvrez la racine `/` pour créer, modifier, rechercher et retirer les produits de l’app mobile. Le catalogue est enregistré dans PostgreSQL et le retrait d’un produit conserve les commandes existantes. En développement, lancez `npm run dev` et ouvrez la page depuis le PC. Sur Render, configurez `ADMIN_TOKEN` dans **Environment**, puis entrez ce code sur [la page de connexion](https://ziko-tr1i.onrender.com/connexion). La session utilise un cookie signé de huit heures, `HttpOnly`, `Secure` sur Render et `SameSite=Strict`. Le point d’entrée JSON est `/api`.
 
 Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "details" } }`. L'app s'appuie sur `code` (stable), et affiche `message` (en français).
 
@@ -116,7 +117,7 @@ Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "detail
 | `GET` | `/api/health` | Santé du serveur et de PostgreSQL |
 
 Les anciens chemins restent disponibles pour les versions mobiles déjà distribuées et le contrôle Render sur `/health`.
-Sur Render, les écritures produit requièrent l'en-tête `Authorization: Bearer <ADMIN_TOKEN>`. Une mise à jour dont la version a changé renvoie `409 PRODUCT_CHANGED`.
+Sur Render, les écritures produit demandent une session administrateur. Les scripts peuvent utiliser l’en-tête `Authorization: Bearer <ADMIN_TOKEN>`. Une mise à jour dont la version a changé renvoie `409 PRODUCT_CHANGED`.
 
 Réponses de `POST /api/orders/:id/pay` :
 
@@ -156,6 +157,8 @@ Le détail, les alternatives écartées et les cas limites sont dans [docs/DECIS
 
 Sur l'écran Commande, le client choisit **M-Pesa, Orange Money ou Airtel Money** et saisit son numéro. L'opérateur est présélectionné d'après le numéro (081… : M-Pesa, 085… : Orange, 097… : Airtel), et un numéro qui ne correspond pas est refusé.
 
+Après la saisie, toucher **Terminé** pour fermer le clavier numérique. Sur iPhone, le bouton apparaît au-dessus du clavier. Sur Android et sur le web, il apparaît à côté du libellé pendant la saisie. Faire défiler le formulaire permet aussi d’accéder aux autres champs.
+
 Après « Payer », un écran d'attente montre les étapes : commande créée, demande envoyée à l'opérateur, confirmation sur le téléphone. L'opérateur est **simulé par le serveur** : il prend `PAYMENT_PROCESSING_DELAY_MS` (6 s sur Render) avant de valider. Aucun argent réel ne circule.
 
 - Un numéro qui se termine par **0000** simule un **solde insuffisant** : « Paiement refusé par l'opérateur », rien n'est débité, le stock ne bouge pas.
@@ -177,7 +180,7 @@ Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la
 1. Pousser le dépôt sur GitHub.
 2. Sur https://dashboard.render.com : **New → Blueprint**, choisir le dépôt. `render.yaml` crée la base PostgreSQL et le service web.
 3. Pour charger les produits de démo sur l'offre gratuite, ajoutez `SEED_PRODUCTS=true` dans **Environment**, puis choisissez **Save and deploy**. Pour un service Docker, laissez le champ **Docker Command** vide afin d'utiliser le démarrage défini dans le Dockerfile. Le seed ajoute les produits de démo manquants lors de sa première exécution et conserve les produits existants.
-4. Vérifier `https://<service>.onrender.com/api/health` pour l'état du serveur et `https://<service>.onrender.com/` pour le catalogue.
+4. Vérifier [l’état du serveur](https://ziko-tr1i.onrender.com/api/health) et [le catalogue public](https://ziko-tr1i.onrender.com/api/products).
 
 > Sur l'offre gratuite, le service s'endort après 15 min d'inactivité et peut mettre environ une minute à se réveiller. L'app attend jusqu'à 75 s pour les lectures sur Render. Les écritures gardent un délai de 15 s et le réessai d'un paiement réutilise son identifiant.
 
@@ -186,14 +189,12 @@ Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la
 ```bash
 cd mobile
 npx eas-cli@latest login
-npx eas-cli@latest init                      # crée le projet sur expo.dev
-npx eas-cli@latest update:configure
-npx eas-cli@latest env:set --environment production --name EXPO_PUBLIC_API_URL --value https://<service>.onrender.com --visibility plaintext
+npx eas-cli@latest env:set --environment production --name EXPO_PUBLIC_API_URL --value https://ziko-tr1i.onrender.com/api --visibility plaintext
 npx eas-cli@latest env:set --environment production --name EXPO_PUBLIC_DEMO_TOOLS --value true --visibility plaintext
 npx eas-cli@latest update --channel production --environment production --message "Version du test"
 ```
 
-Puis sur expo.dev : **projet → Settings → Members**, inviter le compte **jonathankgd**.
+Le projet Expo est déjà lié dans `mobile/app.json`. La publication utilise les variables de l’environnement EAS **production**. Dans les paramètres du projet Expo, ouvrir **Members** pour gérer l’accès de **jonathankgd**.
 
 ---
 
@@ -203,7 +204,7 @@ Puis sur expo.dev : **projet → Settings → Members**, inviter le compte **jon
 - **Réserver le stock à la commande** (avec expiration) plutôt qu'au paiement, pour qu'un client ne découvre pas une rupture au moment de payer.
 - **Idempotence aussi sur la création de commande** (clé `Idempotency-Key`), pour éviter les commandes en double, aujourd'hui inoffensives (jamais payées) mais inutiles.
 - **Migrations versionnées** (node-pg-migrate ou Drizzle) au lieu d'un schéma `IF NOT EXISTS`.
-- **Authentification** : protéger `POST /products` (réservé à la boutique) et rattacher les commandes à un client.
+- **Comptes clients** : rattacher les commandes à leur propriétaire et limiter la consultation de leur historique.
 - **Tests de l'app** (React Native Testing Library sur `useCheckout`) et tests end-to-end (Maestro) du scénario de coupure.
 - Logs structurés (pino), suivi des erreurs (Sentry), limitation de débit sur le paiement.
 - Pagination de la liste des produits, images produits.
@@ -214,7 +215,7 @@ Puis sur expo.dev : **projet → Settings → Members**, inviter le compte **jon
 
 > ⚠️ **Carlo : section à compléter honnêtement avant l'envoi.** Le sujet exige cette transparence, et le recruteur te posera des questions dessus.
 
-- **IA (Claude Code)** : à partir du sujet et de mes consignes, elle a proposé l'architecture et écrit la majeure partie du code du serveur, de l'app, des tests, de ce README et de `docs/DECISIONS.md`.
+- **IA (Claude Code et Codex)** : Claude Code a contribué à l’architecture et à la première version du serveur, de l’app, des tests et des documents. Codex a contribué aux mises à jour de l’interface, au catalogue administrateur, au déploiement et aux vérifications.
 - **Moi** : *[à compléter : ce que tu as relu, modifié, testé sur ton téléphone, déployé (Render, EAS), les décisions que tu as validées ou changées, la vidéo…]*
 
 Je suis capable d'expliquer chaque partie et de la faire évoluer en direct : voir [docs/DECISIONS.md](docs/DECISIONS.md).
