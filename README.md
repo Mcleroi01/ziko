@@ -1,0 +1,197 @@
+# Boutique Kin : API + app mobile
+
+Une boutique de Kinshasa qui vend sur mobile : une **API** (TypeScript, Express, PostgreSQL) qui gère produits, commandes et paiements, et une **app Expo** (React Native, TypeScript) branchée dessus.
+
+**Règle d'or : un client ne paie jamais deux fois**, même quand le réseau coupe et que l'app réessaie.
+
+| | |
+|---|---|
+| Serveur en ligne | `https://<à-compléter>.onrender.com` |
+| App (expo.dev) | `https://expo.dev/accounts/<compte>/projects/ziko-boutique` |
+| Choix techniques détaillés | [docs/DECISIONS.md](docs/DECISIONS.md) |
+
+```
+.
+├── server/            API Express + PostgreSQL (TypeScript)
+│   ├── src/
+│   │   ├── modules/products/   création, liste, fiche
+│   │   ├── modules/orders/     commandes + paiement idempotent
+│   │   ├── db/                 accès base, schéma, données de démo
+│   │   └── http/               erreurs, validation
+│   ├── test/          tests d'intégration (vrai PostgreSQL en mémoire)
+│   └── Dockerfile
+├── mobile/            App Expo (Expo Router)
+│   └── src/
+│       ├── app/                les 3 écrans (liste, fiche, commande)
+│       ├── api/                client HTTP typé
+│       └── lib/                useCheckout (machine à états du paiement), format FC
+├── docker-compose.yml PostgreSQL + API en une commande
+└── render.yaml        déploiement Render (base + API)
+```
+
+---
+
+## Lancer le projet
+
+Prérequis : Node.js 20+, npm. Docker est facultatif.
+
+### 1. Le serveur
+
+**Option A : Docker (une seule commande, PostgreSQL inclus)**
+
+```bash
+docker compose up --build
+docker compose exec api node dist/db/seed.js   # produits de démonstration
+```
+
+L'API répond sur http://localhost:3000.
+
+**Option B : sans rien installer (base en mémoire)**
+
+```bash
+cd server
+npm install
+npm run dev:memory
+```
+
+PostgreSQL tourne en mémoire (PGlite), avec 4 produits de démo. Les données disparaissent à l'arrêt.
+
+**Option C : avec votre propre PostgreSQL**
+
+```bash
+cd server
+npm install
+cp .env.example .env        # renseigner DATABASE_URL
+npm run seed                # crée les tables + produits de démo
+npm run dev
+```
+
+Les tables sont créées automatiquement au démarrage.
+
+**Tests** (aucune base à installer) :
+
+```bash
+cd server
+npm test
+```
+
+### 2. L'app mobile
+
+```bash
+cd mobile
+npm install
+cp .env.example .env.local
+# Dans .env.local, mettre l'adresse du serveur :
+#   - serveur en ligne : EXPO_PUBLIC_API_URL=https://<...>.onrender.com
+#   - serveur local    : EXPO_PUBLIC_API_URL=http://<IP-de-votre-PC>:3000  (pas "localhost" : le téléphone ne le voit pas)
+npx expo start
+```
+
+Scanner le QR code avec Expo Go (Android) ou l'appareil photo (iPhone).
+
+---
+
+## L'API
+
+Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "details" } }`. L'app s'appuie sur `code` (stable), et affiche `message` (en français).
+
+| Méthode | Route | Rôle |
+|---|---|---|
+| `POST` | `/products` | Créer un produit `{ name, price, stock }` (prix entier en FC) |
+| `GET` | `/products?search=` | Lister les produits (recherche par nom facultative) |
+| `GET` | `/products/:id` | Fiche produit |
+| `POST` | `/orders` | Passer commande `{ productId, quantity }` : statut `PENDING` |
+| `GET` | `/orders/:id` | Consulter une commande et son statut |
+| `POST` | `/orders/:id/pay` | Payer `{ paymentId }` : statut `PAID`, stock décompté |
+| `GET` | `/health` | Santé du serveur (utilisé par Render) |
+
+Réponses de `POST /orders/:id/pay` :
+
+| Cas | HTTP | Corps |
+|---|---|---|
+| Premier paiement | `200` | `{ outcome: "PAID", order }` |
+| Même `paymentId` renvoyé (nouvel essai) | `200` | `{ outcome: "ALREADY_PROCESSED", order }` : rien n'est redébité |
+| Commande déjà payée, autre `paymentId` | `409` | `ORDER_ALREADY_PAID` + la commande |
+| `paymentId` déjà utilisé sur une autre commande | `409` | `PAYMENT_ID_ALREADY_USED` |
+| Stock épuisé entre la commande et le paiement | `409` | `INSUFFICIENT_STOCK` : rien n'est débité |
+| Commande inconnue / données invalides | `404` / `400` | `ORDER_NOT_FOUND` / `VALIDATION_ERROR` |
+
+Exemple :
+
+```bash
+curl -X POST localhost:3000/products -H 'content-type: application/json' \
+  -d '{"name":"Pagne wax","price":35000,"stock":10}'
+curl -X POST localhost:3000/orders -H 'content-type: application/json' \
+  -d '{"productId":"<id>","quantity":2}'
+curl -X POST localhost:3000/orders/<orderId>/pay -H 'content-type: application/json' \
+  -d '{"paymentId":"pay-0001-abcd"}'
+# Relancer la même commande : outcome = ALREADY_PROCESSED, le stock ne bouge pas.
+```
+
+---
+
+## Comment le double paiement est empêché (en bref)
+
+1. **L'app** génère l'identifiant de paiement **une seule fois**, le sauvegarde sur le téléphone **avant** l'envoi, et renvoie **le même** à chaque nouvel essai, même après une fermeture de l'app.
+2. **Le serveur** traite le paiement dans **une transaction** qui **verrouille la commande** (`SELECT … FOR UPDATE`) : deux envois simultanés passent l'un après l'autre. Si ce `paymentId` est déjà connu, il renvoie le résultat existant sans rien refaire.
+3. **PostgreSQL** a le dernier mot : `payment_id` est une clé primaire, `order_id` est unique dans `payments`, et le stock a un `CHECK (stock >= 0)`. Un double débit est physiquement impossible à enregistrer.
+
+Le détail, les alternatives écartées et les cas limites sont dans [docs/DECISIONS.md](docs/DECISIONS.md).
+
+### Démontrer une coupure réseau
+
+Deux façons :
+
+- **Vraie coupure** : sur l'écran Commande, passer le téléphone en mode avion, appuyer sur « Payer » : « Paiement non confirmé ». Réactiver le réseau, puis « Réessayer le paiement » : « Commande payée ».
+- **Coupure au pire moment** (interrupteur « Mode démo » sur l'écran Commande) : le serveur **enregistre** le paiement puis coupe la connexion sans répondre. L'app ne sait pas si c'est passé. « Réessayer » renvoie le même identifiant : le serveur répond « déjà traité », le stock n'a baissé qu'une fois. Ce mode n'existe que si `ENABLE_FAILURE_SIMULATION=true` côté serveur (et `EXPO_PUBLIC_DEMO_TOOLS` côté app).
+
+---
+
+## Mise en ligne
+
+### Serveur sur Render (gratuit)
+
+1. Pousser le dépôt sur GitHub.
+2. Sur https://dashboard.render.com : **New → Blueprint**, choisir le dépôt. `render.yaml` crée la base PostgreSQL et le service web.
+3. Une fois déployé, ajouter les produits de démo : onglet **Shell** du service, puis `npm run seed:prod`.
+4. Vérifier : `https://<service>.onrender.com/health` renvoie `{"status":"ok"}`.
+
+> Sur l'offre gratuite, le service s'endort après 15 min d'inactivité : le premier appel peut prendre ~30 s. L'app affiche alors un indicateur de chargement, puis un message clair si le délai de 15 s est dépassé (bouton « Réessayer »).
+
+### App avec EAS Update
+
+```bash
+cd mobile
+npx eas-cli@latest login
+npx eas-cli@latest init                      # crée le projet sur expo.dev
+npx eas-cli@latest update:configure
+npx eas-cli@latest env:set --environment production --name EXPO_PUBLIC_API_URL --value https://<service>.onrender.com --visibility plaintext
+npx eas-cli@latest env:set --environment production --name EXPO_PUBLIC_DEMO_TOOLS --value true --visibility plaintext
+npx eas-cli@latest update --channel production --environment production --message "Version du test"
+```
+
+Puis sur expo.dev : **projet → Settings → Members**, inviter le compte **jonathankgd**.
+
+---
+
+## Ce que j'améliorerais avec plus de temps
+
+- **Vrai opérateur Mobile Money** (M-Pesa, Orange Money, Airtel Money) : paiement asynchrone confirmé par webhook signé, statut intermédiaire `PAYMENT_PENDING`, et réconciliation avec les relevés de l'opérateur.
+- **Réserver le stock à la commande** (avec expiration) plutôt qu'au paiement, pour qu'un client ne découvre pas une rupture au moment de payer.
+- **Idempotence aussi sur la création de commande** (clé `Idempotency-Key`), pour éviter les commandes en double, aujourd'hui inoffensives (jamais payées) mais inutiles.
+- **Migrations versionnées** (node-pg-migrate ou Drizzle) au lieu d'un schéma `IF NOT EXISTS`.
+- **Authentification** : protéger `POST /products` (réservé à la boutique) et rattacher les commandes à un client.
+- **Tests de l'app** (React Native Testing Library sur `useCheckout`) et tests end-to-end (Maestro) du scénario de coupure.
+- Logs structurés (pino), suivi des erreurs (Sentry), limitation de débit sur le paiement.
+- Pagination de la liste des produits, images produits.
+
+---
+
+## Ce que l'IA a écrit, et ce que j'ai fait moi-même
+
+> ⚠️ **Carlo : section à compléter honnêtement avant l'envoi.** Le sujet exige cette transparence, et le recruteur te posera des questions dessus.
+
+- **IA (Claude Code)** : à partir du sujet et de mes consignes, elle a proposé l'architecture et écrit la majeure partie du code du serveur, de l'app, des tests, de ce README et de `docs/DECISIONS.md`.
+- **Moi** : *[à compléter : ce que tu as relu, modifié, testé sur ton téléphone, déployé (Render, EAS), les décisions que tu as validées ou changées, la vidéo…]*
+
+Je suis capable d'expliquer chaque partie et de la faire évoluer en direct : voir [docs/DECISIONS.md](docs/DECISIONS.md).
