@@ -17,31 +17,41 @@ export interface AppOptions {
 /** Construit l'application Express. La base est injectée : les tests passent une base en mémoire. */
 export function createApp(db: Database, options: AppOptions = {}): Express {
   const app = express();
+  const api = express.Router();
   const products = new ProductService(db);
   const simulation = options.enableFailureSimulation ? new SimulationJournal(db) : undefined;
+  const publicFiles = resolve(__dirname, '../public');
   app.disable('x-powered-by');
   app.use(helmet());
   if (simulation) app.use('/simulation', simulationRoutes(simulation, products));
-  app.use(cors());
-  app.use(express.json({ limit: '10kb' }));
 
-  app.get('/', (req, res) => {
-    const dashboard = simulation && isLocalSimulationRequest(req) ? { simulation: '/simulation' } : {};
-    res.json({ api: 'Ziko Shop', health: '/health', products: '/products', ...dashboard });
-  });
+  app.get('/', (_req, res) => res.sendFile('index.html', { root: publicFiles }));
+  app.get('/server.css', (_req, res) => res.sendFile('server.css', { root: publicFiles }));
+  app.get('/server.js', (_req, res) => res.sendFile('server.js', { root: publicFiles }));
 
   app.get('/favicon.ico', (_req, res) => {
     res.set('Cross-Origin-Resource-Policy', 'cross-origin');
-    res.sendFile(resolve(__dirname, '../public/favicon.png'));
+    res.sendFile('favicon.png', { root: publicFiles });
   });
 
-  app.get('/health', async (_req, res) => {
+  api.use(cors());
+  api.use(express.json({ limit: '10kb' }));
+  api.get('/', (req, res) => {
+    const dashboard = simulation && isLocalSimulationRequest(req) ? { simulation: '/simulation' } : {};
+    res.set('Cache-Control', 'no-store');
+    res.json({ api: 'Ziko Shop', health: '/api/health', products: '/api/products', ...dashboard });
+  });
+  api.get('/health', async (_req, res) => {
     await db.query('SELECT 1');
+    res.set('Cache-Control', 'no-store');
     res.json({ status: 'ok' });
   });
 
-  app.use('/products', productRoutes(products));
-  app.use('/orders', orderRoutes(new OrderService(db), { simulation }));
+  api.use('/products', productRoutes(products));
+  api.use('/orders', orderRoutes(new OrderService(db), { simulation }));
+  app.use('/api', api);
+  // Les versions mobiles déjà distribuées et le contrôle Render utilisent encore les anciens chemins.
+  app.use(api);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

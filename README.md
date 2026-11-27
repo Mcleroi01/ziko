@@ -86,8 +86,8 @@ cd mobile
 npm install
 cp .env.example .env.local
 # Dans .env.local, mettre l'adresse du serveur :
-#   - serveur en ligne : EXPO_PUBLIC_API_URL=https://<...>.onrender.com
-#   - serveur local    : EXPO_PUBLIC_API_URL=http://<IP-de-votre-PC>:3000  (pas "localhost" : le téléphone ne le voit pas)
+#   - serveur en ligne : EXPO_PUBLIC_API_URL=https://<...>.onrender.com/api
+#   - serveur local    : EXPO_PUBLIC_API_URL=http://<IP-de-votre-PC>:3000/api
 npm start
 ```
 
@@ -99,19 +99,23 @@ Scanner le QR code avec Expo Go (Android) ou l'appareil photo (iPhone).
 
 ## L'API
 
+La page du serveur est accessible à la racine `/`. Le point d’entrée JSON est `/api`.
+
 Toutes les erreurs ont la même forme : `{ "error": { "code", "message", "details" } }`. L'app s'appuie sur `code` (stable), et affiche `message` (en français).
 
 | Méthode | Route | Rôle |
 |---|---|---|
-| `POST` | `/products` | Créer un produit `{ name, price, stock }` (prix entier en FC) |
-| `GET` | `/products?search=` | Lister les produits (recherche par nom facultative) |
-| `GET` | `/products/:id` | Fiche produit |
-| `POST` | `/orders` | Passer commande `{ productId, quantity }` : statut `PENDING` |
-| `GET` | `/orders/:id` | Consulter une commande et son statut |
-| `POST` | `/orders/:id/pay` | Payer `{ paymentId }` : statut `PAID`, stock décompté |
-| `GET` | `/health` | Santé du serveur (utilisé par Render) |
+| `POST` | `/api/products` | Créer un produit `{ name, price, stock }` (prix entier en FC) |
+| `GET` | `/api/products?search=` | Lister les produits (recherche par nom facultative) |
+| `GET` | `/api/products/:id` | Fiche produit |
+| `POST` | `/api/orders` | Passer commande `{ productId, quantity }` : statut `PENDING` |
+| `GET` | `/api/orders/:id` | Consulter une commande et son statut |
+| `POST` | `/api/orders/:id/pay` | Payer `{ paymentId }` : statut `PAID`, stock décompté |
+| `GET` | `/api/health` | Santé du serveur et de PostgreSQL |
 
-Réponses de `POST /orders/:id/pay` :
+Les anciens chemins restent disponibles pour les versions mobiles déjà distribuées et le contrôle Render sur `/health`.
+
+Réponses de `POST /api/orders/:id/pay` :
 
 | Cas | HTTP | Corps |
 |---|---|---|
@@ -125,11 +129,11 @@ Réponses de `POST /orders/:id/pay` :
 Exemple :
 
 ```bash
-curl -X POST localhost:3000/products -H 'content-type: application/json' \
+curl -X POST localhost:3000/api/products -H 'content-type: application/json' \
   -d '{"name":"Pagne wax","price":35000,"stock":10}'
-curl -X POST localhost:3000/orders -H 'content-type: application/json' \
+curl -X POST localhost:3000/api/orders -H 'content-type: application/json' \
   -d '{"productId":"<id>","quantity":2}'
-curl -X POST localhost:3000/orders/<orderId>/pay -H 'content-type: application/json' \
+curl -X POST localhost:3000/api/orders/<orderId>/pay -H 'content-type: application/json' \
   -d '{"paymentId":"pay-0001-abcd"}'
 # Relancer la même commande : outcome = ALREADY_PROCESSED, le stock ne bouge pas.
 ```

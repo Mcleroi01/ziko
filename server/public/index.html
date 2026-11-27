@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boutique Kin · Serveur</title>
+  <link rel="icon" href="/favicon.ico" type="image/png">
+  <link rel="stylesheet" href="/server.css">
+  <script src="/server.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <h1>Serveur Boutique Kin</h1>
+      <p>L’API gère le catalogue, les commandes et les paiements de l’application mobile.</p>
+      <a class="button" href="/api">Ouvrir l’API</a>
+      <a class="button" id="simulation" href="/simulation" hidden>Suivi de la simulation</a>
+    </header>
+    <section class="status" aria-labelledby="status-title">
+      <div>
+        <h2 id="status-title">État du serveur</h2>
+        <p id="health" role="status">Vérification de la connexion…</p>
+      </div>
+      <a href="/api/health">Détails de l’état</a>
+    </section>
+    <nav aria-label="Routes publiques">
+      <a href="/api/products"><strong>Catalogue</strong><span>/api/products</span></a>
+    </nav>
+  </main>
+</body>
+</html>

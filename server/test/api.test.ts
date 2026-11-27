@@ -24,20 +24,20 @@ afterAll(async () => {
 
 async function createProduct(overrides: Partial<{ name: string; price: number; stock: number }> = {}) {
   const res = await request(app)
-    .post('/products')
+    .post('/api/products')
     .send({ name: 'Pagne wax', price: 35000, stock: 10, ...overrides });
   expect(res.status).toBe(201);
   return res.body as { id: string; stock: number };
 }
 
 async function createOrder(productId: string, quantity: number) {
-  const res = await request(app).post('/orders').send({ productId, quantity });
+  const res = await request(app).post('/api/orders').send({ productId, quantity });
   expect(res.status).toBe(201);
   return res.body as { id: string; total: number; status: string };
 }
 
 async function stockOf(productId: string): Promise<number> {
-  const res = await request(app).get(`/products/${productId}`);
+  const res = await request(app).get(`/api/products/${productId}`);
   return res.body.stock as number;
 }
 
@@ -47,11 +47,21 @@ async function paymentCount(): Promise<number> {
 }
 
 describe('Accueil de l’API', () => {
-  it('indique les routes disponibles à la racine', async () => {
+  it('affiche la page serveur à la racine et décrit les routes sur /api', async () => {
     await request(app)
       .get('/')
       .expect('Cross-Origin-Resource-Policy', 'same-origin')
-      .expect(200, { api: 'Ziko Shop', health: '/health', products: '/products' });
+      .expect('Content-Type', /html/)
+      .expect(200, /Serveur Boutique Kin/);
+    await request(app)
+      .get('/api')
+      .expect(200, { api: 'Ziko Shop', health: '/api/health', products: '/api/products' });
+  });
+
+  it('conserve les anciens chemins pour la santé Render et le catalogue mobile', async () => {
+    await request(app).get('/api/health').expect(200, { status: 'ok' });
+    await request(app).get('/health').expect(200, { status: 'ok' });
+    await request(app).get('/products').expect(200, []);
   });
 
   it('répond à la requête automatique du navigateur pour le favicon', async () => {
@@ -67,7 +77,7 @@ describe('Accueil de l’API', () => {
 describe('Produits', () => {
   it('crée puis liste les produits', async () => {
     await createProduct({ name: 'Sac de riz', price: 62000, stock: 3 });
-    const res = await request(app).get('/products');
+    const res = await request(app).get('/api/products');
     expect(res.status).toBe(200);
     expect(res.body).toEqual([
       expect.objectContaining({ name: 'Sac de riz', price: 62000, stock: 3 }),
@@ -75,7 +85,7 @@ describe('Produits', () => {
   });
 
   it('refuse un prix décimal, un stock négatif et un nom vide', async () => {
-    const res = await request(app).post('/products').send({ name: ' ', price: 12.5, stock: -1 });
+    const res = await request(app).post('/api/products').send({ name: ' ', price: 12.5, stock: -1 });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     const fields = (res.body.error.details as { field: string }[]).map((d) => d.field).sort();
@@ -85,14 +95,14 @@ describe('Produits', () => {
   it('cherche par nom sans tenir compte de la casse', async () => {
     await createProduct({ name: 'Pagne wax' });
     await createProduct({ name: 'Huile de palme' });
-    const res = await request(app).get('/products').query({ search: 'PAGNE' });
+    const res = await request(app).get('/api/products').query({ search: 'PAGNE' });
     expect(res.body).toHaveLength(1);
     expect(res.body[0].name).toBe('Pagne wax');
   });
 
   it('renvoie 404 pour un produit inconnu ou un identifiant mal formé', async () => {
-    expect((await request(app).get('/products/pas-un-uuid')).body.error.code).toBe('PRODUCT_NOT_FOUND');
-    const res = await request(app).get('/products/00000000-0000-4000-8000-000000000000');
+    expect((await request(app).get('/api/products/pas-un-uuid')).body.error.code).toBe('PRODUCT_NOT_FOUND');
+    const res = await request(app).get('/api/products/00000000-0000-4000-8000-000000000000');
     expect(res.status).toBe(404);
   });
 });
@@ -108,23 +118,23 @@ describe('Commandes', () => {
 
   it('refuse une commande si le stock est insuffisant', async () => {
     const product = await createProduct({ stock: 2 });
-    const res = await request(app).post('/orders').send({ productId: product.id, quantity: 3 });
+    const res = await request(app).post('/api/orders').send({ productId: product.id, quantity: 3 });
     expect(res.status).toBe(409);
     expect(res.body.error).toMatchObject({ code: 'INSUFFICIENT_STOCK', details: { available: 2, requested: 3 } });
   });
 
   it('refuse une quantité invalide et un produit introuvable', async () => {
     const product = await createProduct();
-    expect((await request(app).post('/orders').send({ productId: product.id, quantity: 0 })).status).toBe(400);
+    expect((await request(app).post('/api/orders').send({ productId: product.id, quantity: 0 })).status).toBe(400);
     const res = await request(app)
-      .post('/orders')
+      .post('/api/orders')
       .send({ productId: '00000000-0000-4000-8000-000000000000', quantity: 1 });
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('PRODUCT_NOT_FOUND');
   });
 
   it('renvoie 404 pour une commande introuvable', async () => {
-    const res = await request(app).get('/orders/00000000-0000-4000-8000-000000000000');
+    const res = await request(app).get('/api/orders/00000000-0000-4000-8000-000000000000');
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('ORDER_NOT_FOUND');
   });
@@ -135,13 +145,13 @@ describe('Paiement : jamais deux fois', () => {
     const product = await createProduct({ stock: 10 });
     const order = await createOrder(product.id, 4);
 
-    const res = await request(app).post(`/orders/${order.id}/pay`).send({ paymentId: 'pay_abc12345' });
+    const res = await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'pay_abc12345' });
     expect(res.status).toBe(200);
     expect(res.body.outcome).toBe('PAID');
     expect(res.body.order).toMatchObject({ status: 'PAID', paymentId: 'pay_abc12345' });
     expect(await stockOf(product.id)).toBe(6);
 
-    const consult = await request(app).get(`/orders/${order.id}`);
+    const consult = await request(app).get(`/api/orders/${order.id}`);
     expect(consult.body.status).toBe('PAID');
   });
 
@@ -149,8 +159,8 @@ describe('Paiement : jamais deux fois', () => {
     const product = await createProduct({ stock: 10 });
     const order = await createOrder(product.id, 4);
 
-    const first = await request(app).post(`/orders/${order.id}/pay`).send({ paymentId: 'pay_retry_001' });
-    const retry = await request(app).post(`/orders/${order.id}/pay`).send({ paymentId: 'pay_retry_001' });
+    const first = await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'pay_retry_001' });
+    const retry = await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'pay_retry_001' });
 
     expect(first.body.outcome).toBe('PAID');
     expect(retry.status).toBe(200);
@@ -164,9 +174,9 @@ describe('Paiement : jamais deux fois', () => {
   it('refuse un second paiement avec un autre identifiant sur une commande déjà payée', async () => {
     const product = await createProduct({ stock: 10 });
     const order = await createOrder(product.id, 1);
-    await request(app).post(`/orders/${order.id}/pay`).send({ paymentId: 'pay_first_01' });
+    await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'pay_first_01' });
 
-    const res = await request(app).post(`/orders/${order.id}/pay`).send({ paymentId: 'pay_second_02' });
+    const res = await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'pay_second_02' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('ORDER_ALREADY_PAID');
     expect(res.body.error.details.order.status).toBe('PAID');
@@ -180,7 +190,7 @@ describe('Paiement : jamais deux fois', () => {
 
     const responses = await Promise.all(
       Array.from({ length: 10 }, () =>
-        request(app).post(`/orders/${order.id}/pay`).send({ paymentId: 'pay_parallel_1' }),
+        request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'pay_parallel_1' }),
       ),
     );
 
@@ -195,12 +205,12 @@ describe('Paiement : jamais deux fois', () => {
     const product = await createProduct({ stock: 10 });
     const a = await createOrder(product.id, 1);
     const b = await createOrder(product.id, 1);
-    await request(app).post(`/orders/${a.id}/pay`).send({ paymentId: 'pay_shared_01' });
+    await request(app).post(`/api/orders/${a.id}/pay`).send({ paymentId: 'pay_shared_01' });
 
-    const res = await request(app).post(`/orders/${b.id}/pay`).send({ paymentId: 'pay_shared_01' });
+    const res = await request(app).post(`/api/orders/${b.id}/pay`).send({ paymentId: 'pay_shared_01' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('PAYMENT_ID_ALREADY_USED');
-    expect((await request(app).get(`/orders/${b.id}`)).body.status).toBe('PENDING');
+    expect((await request(app).get(`/api/orders/${b.id}`)).body.status).toBe('PENDING');
     expect(await stockOf(product.id)).toBe(9);
   });
 
@@ -208,12 +218,12 @@ describe('Paiement : jamais deux fois', () => {
     const product = await createProduct({ stock: 2 });
     const a = await createOrder(product.id, 2);
     const b = await createOrder(product.id, 2);
-    await request(app).post(`/orders/${a.id}/pay`).send({ paymentId: 'pay_stock_a1' });
+    await request(app).post(`/api/orders/${a.id}/pay`).send({ paymentId: 'pay_stock_a1' });
 
-    const res = await request(app).post(`/orders/${b.id}/pay`).send({ paymentId: 'pay_stock_b1' });
+    const res = await request(app).post(`/api/orders/${b.id}/pay`).send({ paymentId: 'pay_stock_b1' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('INSUFFICIENT_STOCK');
-    expect((await request(app).get(`/orders/${b.id}`)).body.status).toBe('PENDING');
+    expect((await request(app).get(`/api/orders/${b.id}`)).body.status).toBe('PENDING');
     expect(await stockOf(product.id)).toBe(0);
     expect(await paymentCount()).toBe(1);
   });
@@ -221,10 +231,10 @@ describe('Paiement : jamais deux fois', () => {
   it('valide l\'identifiant de paiement et la commande', async () => {
     const product = await createProduct();
     const order = await createOrder(product.id, 1);
-    expect((await request(app).post(`/orders/${order.id}/pay`).send({})).status).toBe(400);
-    expect((await request(app).post(`/orders/${order.id}/pay`).send({ paymentId: 'x' })).status).toBe(400);
+    expect((await request(app).post(`/api/orders/${order.id}/pay`).send({})).status).toBe(400);
+    expect((await request(app).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'x' })).status).toBe(400);
     const res = await request(app)
-      .post('/orders/00000000-0000-4000-8000-000000000000/pay')
+      .post('/api/orders/00000000-0000-4000-8000-000000000000/pay')
       .send({ paymentId: 'pay_unknown_1' });
     expect(res.status).toBe(404);
     expect(res.body.error.code).toBe('ORDER_NOT_FOUND');
@@ -233,7 +243,7 @@ describe('Paiement : jamais deux fois', () => {
   it('simulation de coupure : la réponse est perdue, mais le nouvel essai confirme sans redébiter', async () => {
     const demoApp = createApp(db, { enableFailureSimulation: true });
     const product = await createProduct({ stock: 5 });
-    const created = await request(demoApp).post('/orders').send({ productId: product.id, quantity: 1 }).expect(201);
+    const created = await request(demoApp).post('/api/orders').send({ productId: product.id, quantity: 1 }).expect(201);
     const order = created.body as { id: string };
     await request(demoApp).get('/simulation').expect(200).expect(/Suivi de la simulation/);
     await request(demoApp).get('/simulation/state').set('Host', 'public.example').expect(404);
@@ -241,12 +251,12 @@ describe('Paiement : jamais deux fois', () => {
 
     await expect(
       request(demoApp)
-        .post(`/orders/${order.id}/pay`)
+        .post(`/api/orders/${order.id}/pay`)
         .set('X-Simulate-Network-Failure', 'drop-response')
         .send({ paymentId: 'pay_dropped_1' }),
     ).rejects.toThrow();
 
-    const retry = await request(demoApp).post(`/orders/${order.id}/pay`).send({ paymentId: 'pay_dropped_1' });
+    const retry = await request(demoApp).post(`/api/orders/${order.id}/pay`).send({ paymentId: 'pay_dropped_1' });
     expect(retry.body.outcome).toBe('ALREADY_PROCESSED');
     expect(await stockOf(product.id)).toBe(4);
     expect(await paymentCount()).toBe(1);
@@ -264,7 +274,7 @@ describe('Paiement : jamais deux fois', () => {
 
 describe('Robustesse HTTP', () => {
   it('renvoie une erreur claire pour un JSON mal formé et une route inconnue', async () => {
-    const bad = await request(app).post('/products').set('Content-Type', 'application/json').send('{"name":');
+    const bad = await request(app).post('/api/products').set('Content-Type', 'application/json').send('{"name":');
     expect(bad.status).toBe(400);
     expect(bad.body.error.code).toBe('VALIDATION_ERROR');
     expect((await request(app).get('/nope')).status).toBe(404);

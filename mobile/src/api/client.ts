@@ -1,6 +1,7 @@
 import type { ApiErrorBody, ApiErrorCode } from './types';
 
-const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/+$/, '');
+const serverUrl = (process.env.EXPO_PUBLIC_API_URL ?? '').trim().replace(/\/+$/, '');
+const API_URL = serverUrl && !serverUrl.endsWith('/api') ? `${serverUrl}/api` : serverUrl;
 const TIMEOUT_MS = 15_000;
 
 /**
