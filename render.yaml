@@ -23,5 +23,8 @@ services:
         value: "false"
       - key: ENABLE_FAILURE_SIMULATION
         value: "true"
+      # Ajoute les produits de démo au démarrage (une seule fois par base).
+      - key: SEED_PRODUCTS
+        value: "true"
       - key: NODE_VERSION
         value: "20"
