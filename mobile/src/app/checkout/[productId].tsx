@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { Keyboard, Platform, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Keyboard, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { shopApi, type MobileMoneyDetails } from '@/api/shop';
 import type { MobileMoneyOperator, Order, Product } from '@/api/types';
 import { MobileMoneyForm } from '@/components/MobileMoneyForm';
@@ -15,7 +15,6 @@ import { useAsync } from '@/lib/useAsync';
 import { useCheckout, type CheckoutState } from '@/lib/useCheckout';
 import { colors, contentWidth, radius, spacing } from '@/theme';
 
-const DEMO_TOOLS = process.env.EXPO_PUBLIC_DEMO_TOOLS !== 'false';
 const MAX_ORDER_QUANTITY = 1_000;
 
 /** Écran 3 : la commande et son paiement. */
@@ -45,8 +44,6 @@ interface ContentProps {
 function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
   const { state } = checkout;
   const [quantity, setQuantity] = useState(1);
-  // Démo : le prochain envoi sera enregistré par le serveur, mais sa réponse sera « perdue ».
-  const [simulateCut, setSimulateCut] = useState(false);
   const [operator, setOperator] = useState<MobileMoneyOperator | null>(null);
   const [phone, setPhone] = useState('');
   const online = useOnlineStatus();
@@ -71,12 +68,6 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
     ? (attempt.total === undefined ? null : attempt.total / attempt.quantity)
     : product?.price;
   const total = attempt?.total ?? ((editable || state.phase === 'creating-order') && product ? product.price * shownQuantity : null);
-
-  const takeSimulateFlag = () => {
-    const flag = simulateCut;
-    setSimulateCut(false);
-    return flag;
-  };
 
   return (
     <View style={styles.screen}>
@@ -143,29 +134,11 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
                 phone={phone}
                 onOperatorChange={setOperator}
                 onPhoneChange={onPhoneChange}
-                showTestHint={DEMO_TOOLS}
               />
             ) : null}
 
             {attempt ? <Reference label="Référence du paiement" value={attempt.paymentId} /> : null}
 
-            {DEMO_TOOLS && ((editable && !soldOut) || state.phase === 'uncertain') ? (
-              <View style={styles.demo}>
-                <View style={styles.demoText}>
-                  <Text style={styles.demoTitle}>Mode démo</Text>
-                  <Text style={styles.muted}>Couper la réponse du serveur après le paiement.</Text>
-                </View>
-                <Switch
-                  value={simulateCut}
-                  onValueChange={(value) => {
-                    Keyboard.dismiss();
-                    setSimulateCut(value);
-                  }}
-                  accessibilityLabel="Simuler une coupure réseau"
-                  trackColor={{ false: colors.border, true: colors.primary }}
-                />
-              </View>
-            ) : null}
           </>
         )}
       </ScrollView>
@@ -179,9 +152,9 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
           online={online}
           onPay={() => {
             Keyboard.dismiss();
-            if (mobileMoney) void checkout.pay(shownQuantity, mobileMoney, takeSimulateFlag());
+            if (mobileMoney) void checkout.pay(shownQuantity, mobileMoney);
           }}
-          onRetry={() => { void checkout.retry(takeSimulateFlag()); }}
+          onRetry={() => { void checkout.retry(); }}
           onStartOver={() => {
             setQuantity(1);
             checkout.startOver();
@@ -330,18 +303,6 @@ const styles = StyleSheet.create({
   label: { fontSize: 16, fontWeight: '700', color: colors.text },
   value: { fontSize: 19, fontWeight: '700', color: colors.text },
   total: { fontSize: 24, fontWeight: '800', color: colors.primary, fontVariant: ['tabular-nums'], flexShrink: 1 },
-  demo: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.md,
-    padding: spacing.md,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  demoText: { flex: 1, gap: spacing.xs },
-  demoTitle: { fontSize: 15, fontWeight: '700', color: colors.text },
   receipt: { alignItems: 'center', borderRadius: radius.xl, backgroundColor: colors.successBg, padding: spacing.lg, gap: spacing.sm },
   check: { alignItems: 'center', justifyContent: 'center', width: 50, height: 50, borderRadius: 25, backgroundColor: colors.primary },
   checkText: { color: colors.onPrimary, fontWeight: '800', fontSize: 25 },

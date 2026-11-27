@@ -165,11 +165,10 @@ Après « Payer », un écran d'attente montre les étapes : commande créée, d
 
 ### Démontrer une coupure réseau
 
-- **Vraie coupure pendant le paiement (le cas dangereux)** : appuyer sur « Payer », puis **passer en mode avion pendant les 6 secondes d'attente**. L'app détecte tout de suite la perte de connexion : « Connexion perdue pendant le paiement », avec le bouton « En attente du réseau… ». Pendant ce temps, le serveur, qui a déjà reçu la demande, **termine le paiement**. Réactiver le réseau, puis « Réessayer le paiement » : « Votre paiement était déjà enregistré. Aucun nouveau débit. » Le stock n'a baissé qu'une fois.
+- **Coupure pendant le paiement** : appuyer sur « Payer », puis couper le Wi-Fi et les données mobiles, ou passer en mode avion, pendant « En attente de l’opérateur… ». L’app affiche « Connexion perdue pendant le paiement » puis « En attente du réseau… ». Rétablir la connexion et toucher « Réessayer le paiement ». L’app renvoie la même référence. Si le serveur avait déjà validé le paiement, il le confirme sans décompter le stock une deuxième fois.
 - **Coupure avant l'envoi** : en mode avion, « Payer » est refusé tout de suite : « Pas de connexion internet. Aucune commande ni aucun paiement n'a été envoyé. »
-- **Réponse perdue, sans toucher au réseau** (interrupteur « Mode démo » sur l'écran Commande) : le serveur **enregistre** le paiement puis coupe la connexion sans répondre. L'app ne sait pas si c'est passé. « Réessayer » renvoie le même identifiant : le serveur répond « déjà traité », le stock n'a baissé qu'une fois. Ce mode n'existe que si `ENABLE_FAILURE_SIMULATION=true` côté serveur (et `EXPO_PUBLIC_DEMO_TOOLS` côté app).
 
-Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la simulation](http://localhost:3000/simulation) pendant la démonstration. Le tableau se rafraîchit automatiquement et affiche le paiement enregistré avec la réponse coupée, puis le réessai avec le même identifiant et un décompte de zéro. Le journal couvre les événements enregistrés depuis l'ajout du suivi en mode démo.
+Quand l’app est connectée à l’API locale avec `ENABLE_FAILURE_SIMULATION=true`, [le journal de simulation](http://localhost:3000/simulation) montre les requêtes reçues par le serveur, les paiements et leurs réessais. La coupure du réseau se fait depuis le téléphone.
 
 ---
 
@@ -182,7 +181,7 @@ Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la
 3. Pour charger les produits de démo sur l'offre gratuite, ajoutez `SEED_PRODUCTS=true` dans **Environment**, puis choisissez **Save and deploy**. Pour un service Docker, laissez le champ **Docker Command** vide afin d'utiliser le démarrage défini dans le Dockerfile. Le seed ajoute les produits de démo manquants lors de sa première exécution et conserve les produits existants.
 4. Vérifier [l’état du serveur](https://ziko-tr1i.onrender.com/api/health) et [le catalogue public](https://ziko-tr1i.onrender.com/api/products).
 
-> Sur l'offre gratuite, le service s'endort après 15 min d'inactivité et peut mettre environ une minute à se réveiller. L'app attend jusqu'à 75 s pour les lectures sur Render. Les écritures gardent un délai de 15 s et le réessai d'un paiement réutilise son identifiant.
+> Sur l'offre gratuite, le service s'endort après 15 min d'inactivité et peut mettre environ une minute à se réveiller. L’app attend jusqu’à 75 s pour les lectures sur Render, 15 s pour créer la commande et 45 s pour attendre la confirmation du paiement.
 
 ### App avec EAS Update
 
@@ -190,7 +189,6 @@ Pour suivre ce scénario depuis le PC qui héberge l'API, ouvrez [le suivi de la
 cd mobile
 npx eas-cli@latest login
 npx eas-cli@latest env:set --environment production --name EXPO_PUBLIC_API_URL --value https://ziko-tr1i.onrender.com/api --visibility plaintext
-npx eas-cli@latest env:set --environment production --name EXPO_PUBLIC_DEMO_TOOLS --value true --visibility plaintext
 npx eas-cli@latest update --channel production --environment production --message "Version du test"
 ```
 

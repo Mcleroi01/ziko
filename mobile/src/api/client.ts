@@ -38,7 +38,6 @@ export class NetworkError extends Error {
 export interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
-  headers?: Record<string, string>;
   /** Permet d'abandonner la requête (ex. : connexion perdue). */
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -57,14 +56,14 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     options.timeoutMs ?? (waitForRender ? RENDER_READ_TIMEOUT_MS : TIMEOUT_MS),
   );
   const onExternalAbort = () => controller.abort();
-  options.signal?.addEventListener('abort', onExternalAbort);
+  if (options.signal?.aborted) controller.abort();
+  else options.signal?.addEventListener('abort', onExternalAbort);
   const url = `${API_URL}${path}`;
   const request: RequestInit = {
     method,
     headers: {
       Accept: 'application/json',
       ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-      ...options.headers,
     },
     ...(method === 'GET' && { cache: 'no-store' }),
     body: options.body === undefined ? undefined : JSON.stringify(options.body),

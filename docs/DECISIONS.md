@@ -286,7 +286,7 @@ editing ──Payer──▶ creating-order ──▶ paying ──200───�
 - **Délais** (`AbortController`) : 15 s pour les lectures, 45 s pour le paiement (le temps de l'opérateur plus le réveil éventuel de Render). Sans limite, une connexion bloquée laisserait le client devant un indicateur infini.
 - **Refus de l'opérateur** (`PAYMENT_DECLINED`) : état `rejected` avec « Paiement refusé par l'opérateur ». La tentative est effacée : un nouvel essai crée un nouvel identifiant, puisque l'ancien a été définitivement refusé.
 - **Une erreur 5xx est traitée comme « incertaine »**, pas comme un refus : le serveur a pu planter après avoir enregistré le paiement.
-- **Mode démo** (en complément de la vraie coupure) : un interrupteur sur l'écran Commande demande au serveur d'enregistrer le paiement **puis de couper la connexion sans répondre** (en-tête `X-Simulate-Network-Failure`, accepté seulement si le serveur a `ENABLE_FAILURE_SIMULATION=true`). C'est le pire cas, difficile à provoquer à la main avec le mode avion, et il permet de le montrer en vidéo de façon fiable. Sur une vraie boutique, on désactiverait les deux options.
+- **Test serveur de réponse perdue** : les tests d’intégration peuvent demander au serveur d’enregistrer le paiement puis de couper sa réponse avec `X-Simulate-Network-Failure` lorsque `ENABLE_FAILURE_SIMULATION=true`. Pour démontrer la réaction de l’app, coupez la connexion sur le téléphone.
 
 ## 12. Contraintes : format FC, petits écrans, iPhone et Android
 
@@ -335,6 +335,6 @@ Durée cible : 3 min 30.
 
 1. **(0:00) Parcours normal** : liste (montrer « 35 000 FC », la recherche), fiche, Commander, quantité 2 (le total change), Payer : « Commande payée ». Retour : le stock a baissé de 2.
 2. **(1:00) Coupure pendant le paiement** : noter le stock, Commander, choisir M-Pesa et un numéro, Payer. Pendant « En attente de l'opérateur… », **passer en mode avion** : « Connexion perdue pendant le paiement », bouton « En attente du réseau… ». Attendre quelques secondes, remettre le réseau, « Réessayer le paiement » : « Votre paiement était déjà enregistré. Aucun nouveau débit. » Montrer que le stock n'a baissé **qu'une fois**.
-3. **(2:00) Les autres cas** : mode avion avant de payer (« aucun paiement n'a été envoyé ») ; numéro finissant par 0000 (« Paiement refusé par l'opérateur », stock intact). Si la vraie coupure n'a pas marché, montrer le « Mode démo » à la place.
+3. **(2:00) Les autres cas** : activer le mode avion avant de payer pour vérifier le blocage de l’envoi. Tester ensuite un numéro finissant par 0000 pour montrer le refus de l’opérateur avec le stock intact.
 4. **(2:30) L'explication**, en quelques phrases :
    > « L'app crée un identifiant de paiement une seule fois, le sauvegarde sur le téléphone avant de l'envoyer, et renvoie toujours le même quand elle réessaie. Côté serveur, le paiement se fait dans une transaction qui verrouille la commande : deux requêtes ne peuvent pas la traiter en même temps. Si l'identifiant est déjà connu, le serveur renvoie le résultat existant sans rien redébiter. Et en dernier rempart, la base de données refuse physiquement un deuxième paiement pour la même commande, ou le même identifiant deux fois. »

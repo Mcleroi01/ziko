@@ -48,7 +48,7 @@ export function useCheckout(productId: string) {
   const inFlight = useRef(false);
 
   const sendPayment = useCallback(
-    async (attempt: PaymentAttempt, simulateLostResponse: boolean) => {
+    async (attempt: PaymentAttempt) => {
       setState({ phase: 'paying', attempt, startedAt: Date.now() });
       // Dès que le téléphone perd internet, on abandonne l'attente : inutile de laisser le
       // client devant un sablier. Le serveur, lui, a peut-être déjà reçu la demande.
@@ -59,10 +59,7 @@ export function useCheckout(productId: string) {
         controller.abort();
       });
       try {
-        const result = await shopApi.payOrder(attempt.orderId, attempt.paymentId, attempt.mobileMoney, {
-          simulateLostResponse,
-          signal: controller.signal,
-        });
+        const result = await shopApi.payOrder(attempt.orderId, attempt.paymentId, attempt.mobileMoney, controller.signal);
         await clearAttempt(productId);
         setState({
           phase: 'paid',
@@ -143,7 +140,7 @@ export function useCheckout(productId: string) {
 
   /** Premier appui sur « Payer » : crée la commande, génère l'identifiant de paiement, l'envoie. */
   const pay = useCallback(
-    async (quantity: number, mobileMoney: MobileMoneyDetails, simulateLostResponse: boolean) => {
+    async (quantity: number, mobileMoney: MobileMoneyDetails) => {
       if (inFlight.current) return;
       inFlight.current = true;
       try {
@@ -179,7 +176,7 @@ export function useCheckout(productId: string) {
           setState({ phase: 'editing', error: "Impossible d'enregistrer la référence de paiement sur cet appareil. Aucun paiement n'a été envoyé." });
           return;
         }
-        await sendPayment(attempt, simulateLostResponse);
+        await sendPayment(attempt);
       } finally {
         inFlight.current = false;
       }
@@ -189,7 +186,7 @@ export function useCheckout(productId: string) {
 
   /** « Réessayer » : renvoie exactement le même paiement (même commande, même identifiant). */
   const retry = useCallback(
-    async (simulateLostResponse: boolean) => {
+    async () => {
       if (inFlight.current || state.phase !== 'uncertain') return;
       inFlight.current = true;
       try {
@@ -201,7 +198,7 @@ export function useCheckout(productId: string) {
           });
           return;
         }
-        await sendPayment(state.attempt, simulateLostResponse);
+        await sendPayment(state.attempt);
       } finally {
         inFlight.current = false;
       }

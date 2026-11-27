@@ -9,11 +9,10 @@ interface Props {
   phone: string;
   onOperatorChange: (operator: MobileMoneyOperator) => void;
   onPhoneChange: (phone: string) => void;
-  showTestHint: boolean;
 }
 
 /** Choix de l'opérateur Mobile Money et saisie du numéro qui sera débité. */
-export function MobileMoneyForm({ operator, phone, onOperatorChange, onPhoneChange, showTestHint }: Props) {
+export function MobileMoneyForm({ operator, phone, onOperatorChange, onPhoneChange }: Props) {
   const [focused, setFocused] = useState(false);
   const error = phoneError(phone, operator);
   return (
@@ -71,11 +70,7 @@ export function MobileMoneyForm({ operator, phone, onOperatorChange, onPhoneChan
           accessibilityLabel="Numéro Mobile Money"
         />
         {error ? <Text style={styles.error}>{error}</Text> : null}
-        {showTestHint ? (
-          <Text style={styles.hint}>
-            Paiement simulé : aucun argent réel. Un numéro qui finit par 0000 simule un solde insuffisant.
-          </Text>
-        ) : null}
+        <Text style={styles.hint}>Paiement simulé. Aucun argent réel ne sera débité.</Text>
       </View>
     </View>
   );

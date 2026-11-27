@@ -19,21 +19,16 @@ export const shopApi = {
 
   getOrder: (id: string) => apiRequest<Order>(`/orders/${encodeURIComponent(id)}`),
 
-  /**
-   * `simulateLostResponse` (démo) : le serveur enregistre le paiement puis coupe la
-   * connexion sans répondre, comme si le réseau avait lâché au mauvais moment.
-   */
   payOrder: (
     orderId: string,
     paymentId: string,
     mobileMoney: MobileMoneyDetails | undefined,
-    options: { simulateLostResponse?: boolean; signal?: AbortSignal } = {},
+    signal?: AbortSignal,
   ) =>
     apiRequest<PayOrderResult>(`/orders/${encodeURIComponent(orderId)}/pay`, {
       method: 'POST',
       body: { paymentId, ...mobileMoney },
-      headers: options.simulateLostResponse ? { 'X-Simulate-Network-Failure': 'drop-response' } : undefined,
-      signal: options.signal,
+      signal,
       timeoutMs: PAYMENT_TIMEOUT_MS,
     }),
 };
