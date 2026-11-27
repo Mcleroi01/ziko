@@ -3,6 +3,7 @@ import { createApp } from './app';
 import { loadConfig } from './config';
 import { createPgDatabase } from './db/pg-database';
 import { migrate } from './db/schema';
+import { seedDemoProducts } from './db/seed-products';
 
 async function main(): Promise<void> {
   const config = loadConfig();
@@ -10,6 +11,7 @@ async function main(): Promise<void> {
 
   try {
     await migrate(db);
+    if (config.seedOnStartup) await seedDemoProducts(db);
     const app = createApp(db, {
       enableFailureSimulation: config.enableFailureSimulation,
       adminToken: config.adminToken,
