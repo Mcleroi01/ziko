@@ -1,12 +1,16 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
-import { shopApi } from '@/api/shop';
-import type { Order, Product } from '@/api/types';
+import { shopApi, type MobileMoneyDetails } from '@/api/shop';
+import type { MobileMoneyOperator, Order, Product } from '@/api/types';
+import { MobileMoneyForm } from '@/components/MobileMoneyForm';
+import { PaymentProgress } from '@/components/PaymentProgress';
 import { ProductImage } from '@/components/ProductImage';
 import { QuantityStepper } from '@/components/QuantityStepper';
 import { ActionFooter, Banner, Button, ErrorView, LoadingView, StockBadge } from '@/components/ui';
+import { useOnlineStatus } from '@/lib/connectivity';
 import { formatFC } from '@/lib/format';
+import { detectOperator, normalizeCongoPhone, operatorInfo, phoneError } from '@/lib/mobile-money';
 import { useAsync } from '@/lib/useAsync';
 import { useCheckout, type CheckoutState } from '@/lib/useCheckout';
 import { colors, contentWidth, radius, spacing } from '@/theme';
@@ -43,6 +47,19 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
   const [quantity, setQuantity] = useState(1);
   // Démo : le prochain envoi sera enregistré par le serveur, mais sa réponse sera « perdue ».
   const [simulateCut, setSimulateCut] = useState(false);
+  const [operator, setOperator] = useState<MobileMoneyOperator | null>(null);
+  const [phone, setPhone] = useState('');
+  const online = useOnlineStatus();
+
+  const normalizedPhone = normalizeCongoPhone(phone);
+  const mobileMoney: MobileMoneyDetails | null =
+    operator && normalizedPhone && !phoneError(phone, operator) ? { operator, phone: normalizedPhone } : null;
+  const onPhoneChange = (value: string) => {
+    setPhone(value);
+    // Présélectionne l'opérateur d'après le numéro (081… → M-Pesa), sans écraser un choix cohérent.
+    const detected = detectOperator(value);
+    if (detected) setOperator(detected);
+  };
 
   const attempt = 'attempt' in state ? state.attempt : null;
   const editable = state.phase === 'editing';
@@ -64,7 +81,19 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
   return (
     <View style={styles.screen}>
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        {state.phase === 'paid' ? <Receipt order={state.order} confirmation={state.confirmation} /> : (
+        {online === false && state.phase !== 'paid' ? (
+          <Banner tone="danger" title="Pas de connexion internet">
+            Vérifiez votre Wi-Fi ou vos données mobiles.
+          </Banner>
+        ) : null}
+        {state.phase === 'paid' ? <Receipt order={state.order} confirmation={state.confirmation} /> : state.phase === 'paying' ? (
+          <PaymentProgress
+            mobileMoney={state.attempt.mobileMoney}
+            total={state.attempt.total}
+            startedAt={state.startedAt}
+            online={online}
+          />
+        ) : (
           <>
             <StatusMessage state={state} />
             <View style={styles.card}>
@@ -100,6 +129,16 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
               ) : null}
             </View>
 
+            {editable && !soldOut ? (
+              <MobileMoneyForm
+                operator={operator}
+                phone={phone}
+                onOperatorChange={setOperator}
+                onPhoneChange={onPhoneChange}
+                showTestHint={DEMO_TOOLS}
+              />
+            ) : null}
+
             {attempt ? <Reference label="Référence du paiement" value={attempt.paymentId} /> : null}
 
             {DEMO_TOOLS && ((editable && !soldOut) || state.phase === 'uncertain') ? (
@@ -125,7 +164,11 @@ function CheckoutContent({ product, checkout, onReloadProduct }: ContentProps) {
           state={state}
           total={total}
           soldOut={soldOut}
-          onPay={() => { void checkout.pay(shownQuantity, takeSimulateFlag()); }}
+          canPay={mobileMoney !== null}
+          online={online}
+          onPay={() => {
+            if (mobileMoney) void checkout.pay(shownQuantity, mobileMoney, takeSimulateFlag());
+          }}
           onRetry={() => { void checkout.retry(takeSimulateFlag()); }}
           onStartOver={() => {
             setQuantity(1);
@@ -148,16 +191,17 @@ function StatusMessage({ state }: { state: Exclude<CheckoutState, { phase: 'paid
       ) : null;
     case 'uncertain':
       return (
-        <Banner tone="warning" title="Paiement non confirmé">
+        <Banner tone="warning" title={state.reason === 'connection-lost' ? 'Connexion perdue pendant le paiement' : 'Paiement non confirmé'}>
           {state.message}
           {'\n\n'}Réessayez avec la même référence. Si le paiement est déjà passé, aucun montant ne sera prélevé à nouveau.
         </Banner>
       );
     case 'rejected':
       return (
-        <Banner tone="danger" title="Paiement refusé">
+        <Banner tone="danger" title={state.declined ? "Paiement refusé par l'opérateur" : 'Paiement refusé'}>
           {state.message}
-          {'\n\n'}Vous n'avez pas été débité.
+          {/* Le message de refus de l'opérateur le dit déjà. */}
+          {state.declined ? null : "\n\nVous n'avez pas été débité."}
         </Banner>
       );
     default:
@@ -186,6 +230,12 @@ function Receipt({ order, confirmation }: { order: Order; confirmation: Extract<
           </View>
         </View>
         <Reference label="Référence de la commande" value={order.id} />
+        {order.payment ? (
+          <Reference
+            label={`Payé avec ${operatorInfo(order.payment.operator).label} · ${order.payment.phone}`}
+            value={`Transaction ${order.payment.operatorReference}`}
+          />
+        ) : null}
         {order.paymentId ? <Reference label="Référence du paiement" value={order.paymentId} /> : null}
       </View>
     </>
@@ -205,21 +255,26 @@ interface ActionsProps {
   state: CheckoutState;
   total: number | null;
   soldOut: boolean;
+  canPay: boolean;
+  online: boolean | null;
   onPay: () => void;
   onRetry: () => void;
   onStartOver: () => void;
 }
 
-function Actions({ state, total, soldOut, onPay, onRetry, onStartOver }: ActionsProps) {
+function Actions({ state, total, soldOut, canPay, online, onPay, onRetry, onStartOver }: ActionsProps) {
   switch (state.phase) {
     case 'editing':
-      return <Button label={soldOut || total == null ? 'Indisponible' : `Payer ${formatFC(total)}`} onPress={onPay} disabled={soldOut || total == null} />;
+      if (soldOut || total == null) return <Button label="Indisponible" onPress={onPay} disabled />;
+      return <Button label={canPay ? `Payer ${formatFC(total)}` : 'Saisissez votre numéro'} onPress={onPay} disabled={!canPay} />;
     case 'creating-order':
       return <Button label="Création de la commande…" onPress={onPay} loading />;
     case 'paying':
-      return <Button label="Paiement en cours…" onPress={onPay} loading />;
+      return <Button label="En attente de l'opérateur…" onPress={onPay} loading />;
     case 'uncertain':
-      return <Button label="Réessayer le paiement" onPress={onRetry} />;
+      return online === false
+        ? <Button label="En attente du réseau…" onPress={onRetry} disabled />
+        : <Button label="Réessayer le paiement" onPress={onRetry} />;
     case 'paid':
       return <Button label="Retour à la boutique" onPress={goHome} />;
     case 'rejected':

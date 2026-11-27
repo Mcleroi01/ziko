@@ -1,8 +1,9 @@
 import * as Crypto from 'expo-crypto';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, NetworkError, errorMessage } from '@/api/client';
-import { shopApi } from '@/api/shop';
+import { shopApi, type MobileMoneyDetails } from '@/api/shop';
 import type { Order } from '@/api/types';
+import { currentOnlineStatus, watchConnectionLoss } from './connectivity';
 import { clearAttempt, loadAttempt, saveAttempt, type PaymentAttempt } from './payment-attempts';
 
 /**
@@ -14,12 +15,13 @@ export type CheckoutState =
   | { phase: 'editing'; error?: string }
   | { phase: 'restoring' }
   | { phase: 'creating-order' }
-  | { phase: 'paying'; attempt: PaymentAttempt }
+  /** En attente de l'opérateur : le client confirme sur son téléphone (quelques secondes). */
+  | { phase: 'paying'; attempt: PaymentAttempt; startedAt: number }
   /**
    * Pas de réponse du serveur : le paiement est peut-être passé, peut-être pas.
    * Seule action proposée : réessayer avec le MÊME identifiant de paiement.
    */
-  | { phase: 'uncertain'; attempt: PaymentAttempt; message: string }
+  | { phase: 'uncertain'; attempt: PaymentAttempt; message: string; reason: UncertainReason }
   /**
    * La commande est payée. `confirmation` dit comment on le sait :
    * - 'now' : payé à l'instant ;
@@ -28,7 +30,17 @@ export type CheckoutState =
    */
   | { phase: 'paid'; order: Order; confirmation: 'now' | 'replayed' | 'already-paid' }
   /** Refus définitif du serveur (ex. stock épuisé entre-temps). Rien n'a été débité. */
-  | { phase: 'rejected'; message: string };
+  | { phase: 'rejected'; message: string; declined?: boolean };
+
+/**
+ * connection-lost : le téléphone a perdu internet pendant le paiement ;
+ * no-response : le serveur n'a pas répondu (délai dépassé, réponse perdue, panne) ;
+ * pending : tentative retrouvée au retour sur l'écran, jamais confirmée.
+ */
+export type UncertainReason = 'connection-lost' | 'no-response' | 'pending';
+
+const CONNECTION_LOST_MESSAGE =
+  "La connexion internet a été coupée pendant le paiement. Nous ne savons pas encore si l'opérateur a validé votre paiement.";
 
 export function useCheckout(productId: string) {
   const [state, setState] = useState<CheckoutState>({ phase: 'restoring' });
@@ -37,9 +49,20 @@ export function useCheckout(productId: string) {
 
   const sendPayment = useCallback(
     async (attempt: PaymentAttempt, simulateLostResponse: boolean) => {
-      setState({ phase: 'paying', attempt });
+      setState({ phase: 'paying', attempt, startedAt: Date.now() });
+      // Dès que le téléphone perd internet, on abandonne l'attente : inutile de laisser le
+      // client devant un sablier. Le serveur, lui, a peut-être déjà reçu la demande.
+      const controller = new AbortController();
+      let connectionLost = false;
+      const stopWatching = watchConnectionLoss(() => {
+        connectionLost = true;
+        controller.abort();
+      });
       try {
-        const result = await shopApi.payOrder(attempt.orderId, attempt.paymentId, simulateLostResponse);
+        const result = await shopApi.payOrder(attempt.orderId, attempt.paymentId, attempt.mobileMoney, {
+          simulateLostResponse,
+          signal: controller.signal,
+        });
         await clearAttempt(productId);
         setState({
           phase: 'paid',
@@ -49,7 +72,17 @@ export function useCheckout(productId: string) {
       } catch (error) {
         if (error instanceof NetworkError) {
           // On garde la tentative (et son identifiant) pour le prochain essai.
-          setState({ phase: 'uncertain', attempt, message: error.message });
+          setState(
+            connectionLost
+              ? { phase: 'uncertain', attempt, reason: 'connection-lost', message: CONNECTION_LOST_MESSAGE }
+              : { phase: 'uncertain', attempt, reason: 'no-response', message: error.message },
+          );
+          return;
+        }
+        if (error instanceof ApiError && error.code === 'PAYMENT_DECLINED') {
+          // Refus de l'opérateur : définitif pour cet identifiant, un nouvel essai en créera un autre.
+          await clearAttempt(productId);
+          setState({ phase: 'rejected', message: error.message, declined: true });
           return;
         }
         if (error instanceof ApiError && error.code === 'ORDER_ALREADY_PAID') {
@@ -62,6 +95,8 @@ export function useCheckout(productId: string) {
         }
         await clearAttempt(productId);
         setState({ phase: 'rejected', message: errorMessage(error) });
+      } finally {
+        stopWatching();
       }
     },
     [productId],
@@ -87,6 +122,7 @@ export function useCheckout(productId: string) {
           setState({
             phase: 'uncertain',
             attempt: { ...attempt, productName: order.productName, total: order.total },
+            reason: 'pending',
             message: 'Le serveur indique que cette commande est encore en attente.',
           });
         }
@@ -96,7 +132,7 @@ export function useCheckout(productId: string) {
           await clearAttempt(productId);
           setState({ phase: 'editing' });
         } else {
-          setState({ phase: 'uncertain', attempt, message: errorMessage(error) });
+          setState({ phase: 'uncertain', attempt, reason: 'no-response', message: errorMessage(error) });
         }
       }
     })();
@@ -107,10 +143,18 @@ export function useCheckout(productId: string) {
 
   /** Premier appui sur « Payer » : crée la commande, génère l'identifiant de paiement, l'envoie. */
   const pay = useCallback(
-    async (quantity: number, simulateLostResponse: boolean) => {
+    async (quantity: number, mobileMoney: MobileMoneyDetails, simulateLostResponse: boolean) => {
       if (inFlight.current) return;
       inFlight.current = true;
       try {
+        // Sans internet, on le SAIT avant d'envoyer quoi que ce soit : refus clair, aucun risque.
+        if ((await currentOnlineStatus()) === false) {
+          setState({
+            phase: 'editing',
+            error: "Pas de connexion internet. Aucune commande ni aucun paiement n'a été envoyé.",
+          });
+          return;
+        }
         setState({ phase: 'creating-order' });
         let order: Order;
         try {
@@ -127,6 +171,7 @@ export function useCheckout(productId: string) {
           quantity: order.quantity,
           productName: order.productName,
           total: order.total,
+          mobileMoney,
         };
         try {
           await saveAttempt(attempt);
@@ -148,6 +193,14 @@ export function useCheckout(productId: string) {
       if (inFlight.current || state.phase !== 'uncertain') return;
       inFlight.current = true;
       try {
+        if ((await currentOnlineStatus()) === false) {
+          setState({
+            ...state,
+            reason: 'connection-lost',
+            message: "Toujours pas de connexion internet. Réessayez dès que le réseau revient : rien n'a été renvoyé.",
+          });
+          return;
+        }
         await sendPayment(state.attempt, simulateLostResponse);
       } finally {
         inFlight.current = false;

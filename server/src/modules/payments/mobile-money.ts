@@ -43,6 +43,11 @@ export function operatorForPhone(phone: string): MobileMoneyOperator | null {
   return MOBILE_MONEY_OPERATORS.find((op) => OPERATOR_PREFIXES[op].includes(prefix)) ?? null;
 }
 
+/** 35000 → « 35 000 FC » (espaces insécables, comme dans l'app). */
+function formatFC(amount: number): string {
+  return `${String(amount).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} FC`;
+}
+
 /** « +243812345678 » → « +243 81 •••• 678 » : on ne renvoie jamais le numéro complet. */
 export function maskPhone(phone: string): string {
   return `+243 ${phone.slice(4, 6)} •••• ${phone.slice(-3)}`;
@@ -78,7 +83,7 @@ export class SimulatedMobileMoneyGateway implements MobileMoneyGateway {
     if (request.phone.endsWith(DECLINED_TEST_SUFFIX)) {
       return {
         status: 'DECLINED',
-        reason: `Solde ${OPERATOR_LABELS[request.operator]} insuffisant pour payer ${request.amount} FC.`,
+        reason: `Solde ${OPERATOR_LABELS[request.operator]} insuffisant pour payer ${formatFC(request.amount)}.`,
       };
     }
     // Référence déterministe : rejouer le même paymentId donne la même transaction.

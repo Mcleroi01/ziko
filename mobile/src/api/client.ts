@@ -39,6 +39,9 @@ export interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
   headers?: Record<string, string>;
+  /** Permet d'abandonner la requête (ex. : connexion perdue). */
+  signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -49,7 +52,12 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const method = options.method ?? 'GET';
   const waitForRender = usesRender && method === 'GET';
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), waitForRender ? RENDER_READ_TIMEOUT_MS : TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? (waitForRender ? RENDER_READ_TIMEOUT_MS : TIMEOUT_MS),
+  );
+  const onExternalAbort = () => controller.abort();
+  options.signal?.addEventListener('abort', onExternalAbort);
   const url = `${API_URL}${path}`;
   const request: RequestInit = {
     method,
@@ -78,6 +86,9 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     }
     payload = await response.json().catch(() => null);
   } catch {
+    if (options.signal?.aborted) {
+      throw new NetworkError('La connexion internet a été coupée pendant la requête.');
+    }
     throw new NetworkError(
       controller.signal.aborted
         ? 'Le serveur met trop de temps à répondre.'
@@ -85,6 +96,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     );
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener('abort', onExternalAbort);
   }
 
   if (response.ok && payload !== null) return payload as T;

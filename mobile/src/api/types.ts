@@ -10,6 +10,15 @@ export interface Product {
 
 export type OrderStatus = 'PENDING' | 'PAID';
 
+export type MobileMoneyOperator = 'MPESA' | 'ORANGE_MONEY' | 'AIRTEL_MONEY';
+
+export interface OrderPayment {
+  operator: MobileMoneyOperator;
+  /** Masqué par le serveur : « +243 81 •••• 678 ». */
+  phone: string;
+  operatorReference: string;
+}
+
 export interface Order {
   id: string;
   productId: string;
@@ -19,6 +28,7 @@ export interface Order {
   total: number;
   status: OrderStatus;
   paymentId: string | null;
+  payment?: OrderPayment | null;
   createdAt: string;
   paidAt: string | null;
 }
@@ -38,6 +48,7 @@ export type ApiErrorCode =
   | 'INSUFFICIENT_STOCK'
   | 'ORDER_ALREADY_PAID'
   | 'PAYMENT_ID_ALREADY_USED'
+  | 'PAYMENT_DECLINED'
   | 'NOT_FOUND'
   | 'INTERNAL_ERROR';
 

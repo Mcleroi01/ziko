@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { MobileMoneyDetails } from '@/api/shop';
 
 /**
  * Tentative de paiement en cours, sauvegardée sur le téléphone AVANT l'envoi au serveur.
@@ -13,6 +14,8 @@ export interface PaymentAttempt {
   quantity: number;
   productName?: string;
   total?: number;
+  /** Opérateur et numéro : renvoyés à l'identique à chaque nouvel essai. */
+  mobileMoney?: MobileMoneyDetails;
 }
 
 const key = (productId: string) => `payment-attempt:${productId}`;
