@@ -14,6 +14,7 @@ async function main(): Promise<void> {
     if (config.seedOnStartup) await seedDemoProducts(db);
     const app = createApp(db, {
       enableFailureSimulation: config.enableFailureSimulation,
+      paymentProcessingDelayMs: config.paymentProcessingDelayMs,
       adminToken: config.adminToken,
       allowLocalAdmin: process.argv.includes('--local'),
     });

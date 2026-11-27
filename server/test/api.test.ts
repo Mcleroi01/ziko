@@ -308,6 +308,83 @@ describe('Paiement : jamais deux fois', () => {
   });
 });
 
+describe('Paiement Mobile Money (opérateur simulé)', () => {
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  it("paie via M-Pesa et renvoie la référence opérateur avec un numéro masqué", async () => {
+    const product = await createProduct({ stock: 5 });
+    const order = await createOrder(product.id, 1);
+    const res = await request(app)
+      .post(`/api/orders/${order.id}/pay`)
+      .send({ paymentId: 'pay_mpesa_0001', operator: 'MPESA', phone: '081 234 5678' });
+    expect(res.status).toBe(200);
+    expect(res.body.order.payment).toEqual({
+      operator: 'MPESA',
+      phone: '+243 81 •••• 678',
+      operatorReference: 'MPESA-PAY_MPES',
+    });
+  });
+
+  it('refuse un numéro invalide ou qui ne correspond pas à l’opérateur', async () => {
+    const product = await createProduct();
+    const order = await createOrder(product.id, 1);
+    const invalid = await request(app)
+      .post(`/api/orders/${order.id}/pay`)
+      .send({ paymentId: 'pay_bad_phone1', operator: 'MPESA', phone: '12' });
+    expect(invalid.status).toBe(400);
+    const wrongOperator = await request(app)
+      .post(`/api/orders/${order.id}/pay`)
+      .send({ paymentId: 'pay_bad_phone2', operator: 'AIRTEL_MONEY', phone: '0812345678' });
+    expect(wrongOperator.status).toBe(400);
+    expect(wrongOperator.body.error.details[0].message).toMatch(/Airtel Money/);
+    expect(await paymentCount()).toBe(0);
+  });
+
+  it('solde insuffisant : paiement refusé, rien de débité, stock intact', async () => {
+    const product = await createProduct({ stock: 5 });
+    const order = await createOrder(product.id, 2);
+    const res = await request(app)
+      .post(`/api/orders/${order.id}/pay`)
+      .send({ paymentId: 'pay_declined_1', operator: 'ORANGE_MONEY', phone: '0841230000' });
+    expect(res.status).toBe(402);
+    expect(res.body.error.code).toBe('PAYMENT_DECLINED');
+    expect(await stockOf(product.id)).toBe(5);
+    expect((await request(app).get(`/api/orders/${order.id}`)).body.status).toBe('PENDING');
+    expect(await paymentCount()).toBe(0);
+  });
+
+  it('internet coupé pendant la confirmation : le serveur termine, le nouvel essai ne redébite pas', async () => {
+    const slowApp = createApp(db, { allowLocalAdmin: true, paymentProcessingDelayMs: 300 });
+    const product = await createProduct({ stock: 5 });
+    const order = await createOrder(product.id, 1);
+    const body = { paymentId: 'pay_cut_00001', operator: 'AIRTEL_MONEY', phone: '+243 97 123 4567' };
+
+    // Le téléphone abandonne au bout de 50 ms, comme si le réseau avait lâché.
+    await expect(request(slowApp).post(`/api/orders/${order.id}/pay`).timeout(50).send(body)).rejects.toThrow();
+    await wait(500);
+
+    const retry = await request(slowApp).post(`/api/orders/${order.id}/pay`).send(body);
+    expect(retry.body.outcome).toBe('ALREADY_PROCESSED');
+    expect(await stockOf(product.id)).toBe(4);
+    expect(await paymentCount()).toBe(1);
+  });
+
+  it('un nouvel essai envoyé pendant que le premier est en cours attend, puis confirme sans redébiter', async () => {
+    const slowApp = createApp(db, { allowLocalAdmin: true, paymentProcessingDelayMs: 200 });
+    const product = await createProduct({ stock: 5 });
+    const order = await createOrder(product.id, 1);
+    const body = { paymentId: 'pay_overlap_01', operator: 'MPESA', phone: '0821112222' };
+
+    const first = request(slowApp).post(`/api/orders/${order.id}/pay`).send(body).then((r) => r);
+    await wait(50);
+    const second = await request(slowApp).post(`/api/orders/${order.id}/pay`).send(body);
+    const outcomes = [(await first).body.outcome, second.body.outcome].sort();
+    expect(outcomes).toEqual(['ALREADY_PROCESSED', 'PAID']);
+    expect(await stockOf(product.id)).toBe(4);
+    expect(await paymentCount()).toBe(1);
+  });
+});
+
 describe('Robustesse HTTP', () => {
   it('renvoie une erreur claire pour un JSON mal formé et une route inconnue', async () => {
     const bad = await request(app).post('/api/products').set('Content-Type', 'application/json').send('{"name":');

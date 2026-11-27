@@ -42,6 +42,10 @@ CREATE TABLE IF NOT EXISTS payments (
   CONSTRAINT payments_order_id_key UNIQUE (order_id)
 );
 
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS operator TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS operator_reference TEXT;
+
 CREATE TABLE IF NOT EXISTS simulation_events (
   id            BIGSERIAL PRIMARY KEY,
   order_id      UUID NOT NULL,

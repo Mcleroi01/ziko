@@ -9,6 +9,7 @@ export interface Config {
   databaseSsl: boolean;
   enableFailureSimulation: boolean;
   seedOnStartup: boolean;
+  paymentProcessingDelayMs: number;
   adminToken?: string;
 }
 
@@ -49,6 +50,7 @@ export function loadConfig(
     databaseSsl: env.DATABASE_SSL === 'true',
     enableFailureSimulation: env.ENABLE_FAILURE_SIMULATION === 'true',
     seedOnStartup: env.SEED_PRODUCTS === 'true',
+    paymentProcessingDelayMs: Math.max(0, Number(env.PAYMENT_PROCESSING_DELAY_MS ?? 0) || 0),
     adminToken: env.ADMIN_TOKEN?.trim() || undefined,
   };
 }

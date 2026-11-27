@@ -23,6 +23,9 @@ services:
         value: "false"
       - key: ENABLE_FAILURE_SIMULATION
         value: "true"
+      # Temps de « confirmation sur le téléphone » simulé par l'opérateur Mobile Money.
+      - key: PAYMENT_PROCESSING_DELAY_MS
+        value: "6000"
       # Ajoute les produits de démo au démarrage (une seule fois par base).
       - key: SEED_PRODUCTS
         value: "true"

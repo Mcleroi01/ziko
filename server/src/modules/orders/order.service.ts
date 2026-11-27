@@ -1,6 +1,7 @@
 import { isUniqueViolation, type Database, type Queryable } from '../../db/database';
 import { AppError } from '../../http/errors';
 import { isUuid } from '../../http/ids';
+import { SimulatedMobileMoneyGateway, type MobileMoneyGateway } from '../payments/mobile-money';
 import { productNotFound } from '../products/product.service';
 import {
   toOrder,
@@ -13,7 +14,8 @@ import {
 
 /** Commande + nom du produit + identifiant du paiement éventuel, en une requête. */
 const ORDER_SELECT = `
-  SELECT o.*, p.name AS product_name, pay.payment_id
+  SELECT o.*, p.name AS product_name, pay.payment_id,
+         pay.operator AS payment_operator, pay.phone AS payment_phone, pay.operator_reference
   FROM orders o
   JOIN products p ON p.id = o.product_id
   LEFT JOIN payments pay ON pay.order_id = o.id
@@ -28,7 +30,10 @@ interface LockedOrderRow {
 }
 
 export class OrderService {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    private readonly gateway: MobileMoneyGateway = new SimulatedMobileMoneyGateway(0),
+  ) {}
 
   async create(input: CreateOrderInput): Promise<Order> {
     if (!isUuid(input.productId)) throw productNotFound(input.productId);
@@ -75,7 +80,7 @@ export class OrderService {
    */
   async pay(orderId: string, input: PayOrderInput): Promise<PayOrderResult> {
     if (!isUuid(orderId)) throw orderNotFound(orderId);
-    const { paymentId } = input;
+    const { paymentId, mobileMoney } = input;
 
     try {
       return await this.db.transaction(async (tx) => {
@@ -116,11 +121,27 @@ export class OrderService {
           throw insufficientStock(current.rows[0]?.stock ?? 0, order.quantity, true);
         }
 
-        await tx.query(`INSERT INTO payments (payment_id, order_id, amount) VALUES ($1, $2, $3)`, [
-          paymentId,
-          orderId,
-          order.total,
-        ]);
+        // Débit chez l'opérateur, pendant que la commande est verrouillée : un nouvel essai
+        // arrivé entre-temps attend la fin de celui-ci, puis voit le paiement déjà enregistré.
+        // Si le client coupe internet pendant ce temps, le serveur termine quand même :
+        // c'est le cas « payé, mais la réponse n'est jamais arrivée ».
+        let operatorReference: string | null = null;
+        if (mobileMoney) {
+          const charge = await this.gateway.charge({ paymentId, amount: order.total, ...mobileMoney });
+          if (charge.status === 'DECLINED') {
+            // L'exception annule la transaction : le stock décompté plus haut est rendu.
+            throw new AppError(402, 'PAYMENT_DECLINED', `${charge.reason} Vous n'avez pas été débité.`, {
+              operator: mobileMoney.operator,
+            });
+          }
+          operatorReference = charge.operatorReference;
+        }
+
+        await tx.query(
+          `INSERT INTO payments (payment_id, order_id, amount, operator, phone, operator_reference)
+           VALUES ($1, $2, $3, $4, $5, $6)`,
+          [paymentId, orderId, order.total, mobileMoney?.operator ?? null, mobileMoney?.phone ?? null, operatorReference],
+        );
         await tx.query(`UPDATE orders SET status = 'PAID', paid_at = now() WHERE id = $1`, [orderId]);
 
         return { outcome: 'PAID' as const, order: await this.getById(orderId, tx) };

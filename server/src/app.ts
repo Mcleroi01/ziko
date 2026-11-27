@@ -8,6 +8,7 @@ import { errorHandler, notFoundHandler } from './http/error-handler';
 import { orderRoutes } from './modules/orders/order.routes';
 import { OrderService } from './modules/orders/order.service';
 import { productRoutes } from './modules/products/product.routes';
+import { SimulatedMobileMoneyGateway } from './modules/payments/mobile-money';
 import { ProductService } from './modules/products/product.service';
 import { SimulationJournal, simulationRoutes } from './modules/simulation/simulation';
 
@@ -15,6 +16,8 @@ export interface AppOptions {
   enableFailureSimulation?: boolean;
   adminToken?: string;
   allowLocalAdmin?: boolean;
+  /** Durée simulée de la confirmation Mobile Money (0 dans les tests). */
+  paymentProcessingDelayMs?: number;
 }
 
 /** Construit l'application Express. La base est injectée : les tests passent une base en mémoire. */
@@ -56,7 +59,7 @@ export function createApp(db: Database, options: AppOptions = {}): Express {
   });
 
   api.use('/products', productRoutes(products, admin.requireWrite));
-  api.use('/orders', orderRoutes(new OrderService(db), { simulation }));
+  api.use('/orders', orderRoutes(new OrderService(db, new SimulatedMobileMoneyGateway(options.paymentProcessingDelayMs ?? 0)), { simulation }));
   app.use('/api', api);
   // Les versions mobiles déjà distribuées et le contrôle Render utilisent encore les anciens chemins.
   app.use(api);
